@@ -1,0 +1,253 @@
+<!doctype html>
+<!--
+  Campus navigator: the phone page. Served by the board on port 7000 (talks to
+  it over HTTP: GET state, POST cmd), or from GitHub Pages (talks over MQTT,
+  ME193/Sam/nav, through the public broker), whichever loads. Same buttons
+  either way. See ../main.py.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Campus Navigator</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #dcdad5;
+    --go: #1f7a4d; --stop: #b3261e; --accent: #2457c5; --warn: #9a6200;
+    --straight: #2457c5; --left: #7a3db8; --right: #c25e00; --stairs: #00838f; --arrived: #1f7a4d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111214; --card: #1c1d20; --ink: #f2f2f2; --muted: #a0a0a6; --line: #34353a;
+      --go: #3fb57a; --stop: #f2685f; --accent: #6f9bff; --warn: #e0a83a;
+      --straight: #6f9bff; --left: #b98af0; --right: #ff9e4a; --stairs: #3cc6d3; --arrived: #3fb57a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, system-ui, sans-serif;
+         padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--muted); }
+  .dot.on { background: var(--go); } .dot.off { background: var(--stop); }
+  h1 { font-size: 18px; margin: 0; }
+  label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+          background: var(--bg); color: var(--ink); text-transform: uppercase; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  button { font: inherit; font-weight: 600; border: 1px solid var(--line); border-radius: 12px; padding: 14px 8px;
+           background: var(--bg); color: var(--ink); touch-action: manipulation; }
+  button:active { transform: scale(0.98); }
+  .seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .big { width: 100%; padding: 18px; font-size: 20px; color: #fff; border: none; }
+  .start { background: var(--go); } .stop { background: var(--stop); }
+  .hint { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  #instr { text-align: center; padding: 22px 10px; border-radius: 18px; color: #fff; background: var(--muted);
+           transition: background .2s; }
+  #instr .arrow { font-size: 96px; line-height: 1; }
+  #instr .word { font-size: 34px; font-weight: 700; margin-top: 6px; }
+  #instr .sub { font-size: 14px; opacity: .85; margin-top: 4px; min-height: 1.2em; }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+  .nums b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .nums span { font-size: 12px; color: var(--muted); }
+  .fix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .fix button { padding: 16px 4px; }
+  #stairsBtn[aria-pressed="true"] { background: var(--stairs); color: #fff; border-color: var(--stairs); }
+  .hidden { display: none !important; }
+  .msg { font-size: 14px; }
+  .msg.err { color: var(--stop); }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Campus Navigator</h1>
+    <div class="bar" style="margin-top:6px">
+      <span><span class="dot" id="linkDot"></span><span id="link">connecting…</span></span>
+      <span id="imu">IMU ?</span>
+      <span id="model">policy ?</span>
+      <span id="walks"></span>
+    </div>
+  </div>
+
+  <!-- Before a walk -->
+  <section id="setup" class="card" style="display:grid;gap:12px">
+    <div>
+      <label for="person">Who's wearing it</label>
+      <input id="person" autocomplete="off" placeholder="e.g. SL">
+    </div>
+    <div>
+      <label>Mode</label>
+      <div class="seg" id="modes">
+        <button data-mode="demo" aria-pressed="true">Demonstrate</button>
+        <button data-mode="nav" aria-pressed="false">Navigate</button>
+        <button data-mode="dagger" aria-pressed="false">Correct</button>
+      </div>
+      <p class="hint" id="modeHint"></p>
+    </div>
+    <button class="big start" id="startBtn">Start</button>
+    <p class="hint">At the start spot, face the start direction, press Start, then stand still until the matrix stops counting down.</p>
+    <div id="lastMsg" class="msg"></div>
+  </section>
+
+  <!-- During a walk -->
+  <section id="walking" class="hidden" style="display:grid;gap:12px">
+    <div id="instr">
+      <div class="arrow" id="arrow">●</div>
+      <div class="word" id="word">Stand still</div>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="card nums">
+      <div><b id="nSteps">0</b><span>steps</span></div>
+      <div><b id="nHeading">0°</b><span>heading</span></div>
+      <div><b id="nTurns">0</b><span>turns</span></div>
+      <div><b id="nTime">0:00</b><span>time</span></div>
+    </div>
+    <div class="card" id="demoCtl">
+      <button id="stairsBtn" style="width:100%;padding:18px" aria-pressed="false">Stairs: tap at the top, and again at the bottom</button>
+    </div>
+    <div class="card" id="fixCtl">
+      <label>Wrong? Tap the right instruction</label>
+      <div class="fix">
+        <button data-fix="left">← Left</button>
+        <button data-fix="straight">↑ Straight</button>
+        <button data-fix="right">Right →</button>
+        <button data-fix="stairs">⤓ Stairs</button>
+        <button data-fix="arrived">✓ Arrived</button>
+      </div>
+    </div>
+    <div class="card" style="display:flex;gap:10px;align-items:center">
+      <label style="margin:0;flex:1;display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink)">
+        <input type="checkbox" id="speak" checked style="width:auto"> Speak instructions</label>
+    </div>
+    <button class="big stop" id="stopBtn">Stop (at the destination)</button>
+  </section>
+</main>
+
+<script>
+const TOPIC = "ME193/Sam/nav";
+const BROKER = "wss://broker.emqx.io:8084/mqtt";
+const SHOW = {
+  straight: ["↑", "Straight", "var(--straight)", "Go straight"],
+  left: ["←", "Left", "var(--left)", "Turn left"],
+  right: ["→", "Right", "var(--right)", "Turn right"],
+  stairs: ["⤓", "Stairs", "var(--stairs)", "Take the stairs down"],
+  arrived: ["✓", "Arrived", "var(--arrived)", "You have arrived"],
+};
+const HINTS = {
+  demo: "You know the way: just walk it. Tap Stairs at the top and the bottom of the stairs.",
+  nav: "The policy guides. Follow the instruction; nothing is recorded as a correction.",
+  dagger: "The policy guides; whoever knows the way taps the right instruction when it's wrong.",
+};
+const $ = id => document.getElementById(id);
+let mode = localStorage.getItem("nav-mode") || "demo";
+let send = () => {};
+let lastSpoken = null, wakeLock = null;
+
+try { $("person").value = localStorage.getItem("nav-person") || ""; } catch (e) {}
+function pickMode(m) {
+  mode = m;
+  try { localStorage.setItem("nav-mode", m); } catch (e) {}
+  document.querySelectorAll("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
+  $("modeHint").textContent = HINTS[m];
+}
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => pickMode(b.dataset.mode));
+pickMode(mode);
+
+function stamp() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function say(text) {
+  if (!$("speak").checked || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+$("startBtn").onclick = async () => {
+  const person = $("person").value.trim().toUpperCase();
+  if (!person) { $("person").focus(); return; }
+  try { localStorage.setItem("nav-person", person); } catch (e) {}
+  say(mode === "demo" ? "Stand still" : "Stand still, then follow me");   // also unlocks speech on iOS
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}
+  lastSpoken = null;
+  send({ cmd: "start", mode, person, time: stamp() });
+};
+$("stopBtn").onclick = () => { if (confirm("Stop and save this walk?")) send({ cmd: "stop" }); };
+$("stairsBtn").onclick = () => send({ cmd: "stairs" });
+document.querySelectorAll("[data-fix]").forEach(b => b.onclick = () => send({ cmd: "correct", action: b.dataset.fix }));
+
+function link(on, text) { $("linkDot").className = "dot " + (on ? "on" : "off"); $("link").textContent = text; }
+
+function render(s) {
+  $("imu").textContent = "IMU " + (s.imu === "not found" ? "NOT FOUND" : s.imu && s.imu !== "?" ? `ok ${s.rate_hz} Hz` : "?");
+  $("imu").style.color = s.imu === "not found" ? "var(--stop)" : "";
+  $("model").textContent = s.model ? `policy: ${s.model.walks || "?"} walks, ${s.model.trained || ""}` : "no policy yet (demo only)";
+  $("walks").textContent = `${s.walks_on_board ?? 0} walks saved`;
+  const w = s.walk;
+  $("setup").classList.toggle("hidden", !!w);
+  $("walking").classList.toggle("hidden", !w);
+  if (!w) {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    const l = s.last;
+    $("lastMsg").className = "msg" + (l && l.error ? " err" : "");
+    $("lastMsg").textContent = !l ? "" : l.error ? l.error :
+      `Saved ${l.walk}: ${l.steps} steps, ${l.turns} turns, ${l.seconds} s.`;
+    return;
+  }
+  $("demoCtl").classList.toggle("hidden", w.mode !== "demo");
+  $("fixCtl").classList.toggle("hidden", w.mode !== "dagger");
+  $("stairsBtn").setAttribute("aria-pressed", w.stairs);
+  $("stairsBtn").textContent = w.stairs ? "On the stairs: tap at the bottom" : "Stairs: tap at the top";
+  $("nSteps").textContent = w.steps;
+  $("nHeading").textContent = (w.heading > 0 ? "+" : "") + w.heading + "°";
+  $("nTurns").textContent = w.turns;
+  $("nTime").textContent = `${Math.floor(w.elapsed_s / 60)}:${String(w.elapsed_s % 60).padStart(2, "0")}`;
+  let arrow = "●", word, color = "var(--muted)", sub = "";
+  if (w.phase === "calib") {
+    word = "Stand still"; sub = `${Math.max(0, w.still_left_s).toFixed(1)} s more`;
+  } else if (w.mode === "demo") {
+    arrow = "🚶"; word = "Walk the route"; color = "var(--accent)"; sub = "Recording a demonstration";
+  } else if (w.instruction) {
+    [arrow, word, color] = SHOW[w.instruction];
+    sub = w.correcting ? "corrected" : w.policy && w.policy !== w.instruction ? `net says ${w.policy}…` : "";
+    if (w.instruction !== lastSpoken) { say(SHOW[w.instruction][3]); lastSpoken = w.instruction; }
+  } else {
+    arrow = "🚶"; word = "Start walking"; color = "var(--accent)";
+    if (lastSpoken !== "go") { say("Start walking"); lastSpoken = "go"; }
+  }
+  $("arrow").textContent = arrow; $("word").textContent = word; $("sub").textContent = sub;
+  $("instr").style.background = color;
+}
+
+// Transport: the board's own page if we're on it, MQTT otherwise.
+const onBoard = location.port === "7000" || location.port === "7007" || new URLSearchParams(location.search).has("board");
+if (onBoard) {
+  let fails = 0;
+  send = cmd => fetch("cmd", { method: "POST", body: JSON.stringify(cmd) }).catch(() => {});
+  async function poll() {
+    try {
+      const r = await fetch("state", { cache: "no-store" });
+      render(await r.json()); fails = 0; link(true, "board");
+    } catch (e) { if (++fails > 2) link(false, "board not answering"); }
+    setTimeout(poll, 300);
+  }
+  poll();
+} else {
+  const sc = document.createElement("script");
+  sc.src = "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js";
+  sc.onload = () => {
+    const client = mqtt.connect(BROKER, { clientId: "nav-phone-" + Math.random().toString(16).slice(2), reconnectPeriod: 2000 });
+    let last = 0;
+    client.on("connect", () => { link(true, "MQTT"); client.subscribe(TOPIC + "/state"); });
+    client.on("close", () => link(false, "MQTT reconnecting…"));
+    client.on("message", (t, payload) => { last = Date.now(); try { render(JSON.parse(payload)); } catch (e) {} });
+    send = cmd => client.publish(TOPIC + "/cmd", JSON.stringify(cmd), { qos: 1 });
+    setInterval(() => { if (client.connected && Date.now() - last > 3000) link(false, "MQTT: board silent"); }, 1000);
+  };
+  document.head.appendChild(sc);
+}
+</script>
+</body>
+</html>

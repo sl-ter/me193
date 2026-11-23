@@ -1,0 +1,12 @@
+name: Campus Navigator
+description: "Behavior-cloned walking guide to Nolop: the wearable's shin step net + gyro heading, a small policy net, and a phone page on port 7000 (or over MQTT, ME193/Sam/nav)"
+ports:
+  - 7000
+bricks: []
+icon: 🧭
+profiles:
+  default:
+    platforms:
+      - platform: arduino:zephyr
+    libraries:
+default_profile: default

@@ -26,7 +26,7 @@ import numpy as np  # noqa: E402
 import walks as W  # noqa: E402
 from walks import nav  # noqa: E402
 
-COLORS = {"straight": "#9aa0a6", "left": "#7a3db8", "right": "#c25e00", "stairs": "#00838f", "arrived": "#1f7a4d"}
+COLORS = {"straight": "#9aa0a6", "left": "#7a3db8", "right": "#c25e00", "stairs": "#00838f", "arrived": "#1f7a4d", "uturn": "#d81b60"}
 
 
 def figure(w, y, doc):
@@ -84,6 +84,8 @@ def main(args):
         print(f"\n{name} ({w['mode']}, {w['n']} steps): offline vs board features "
               f"{'match' if same else 'DIFFER'} (max diff per feature {np.round(diff, 2).tolist()})")
         doc = W.write_labels(w, redo=redo)
+        if doc.get("exclude"):
+            print(f"  EXCLUDED from training: {doc.get('why', '')}")
         y = W.labels(w, doc)
         for i, e in enumerate(doc["events"]):
             print(f"  [{i}] {e['action']:8s} steps {e['from']:4d}-{e['to']:<4d} {e.get('note', '')}")

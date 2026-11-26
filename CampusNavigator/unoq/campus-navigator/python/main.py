@@ -27,6 +27,13 @@ Each walk saves to /app/data/walks (this app's folder on the board):
   <walk>_events.jsonl the start, the end of the stand-still ("go"), every
                       step with its features and instruction, every tap, the stop
 
+Another rig: mount.json maps its IMU onto the wearable's axes (AXES_NOTE) as
+the samples arrive, so the step net sees what it was trained on and the saved
+walks look like the wearable's. "rotation" has one row per wearable axis
+(x, y, z) in this IMU's axes; this IMU's offsets and gains are taken off, and the
+wearable's own small gyro offset (which the step net learned with) is put
+back. No mount.json = the wearable's own rig.
+
 Page / MQTT (topic ME193/Sam/nav):
   GET /state, .../state     the snapshot below, ~3 a second
   POST /cmd, .../cmd        {"cmd": "start", "mode": ..., "person": ..., "time": "20261123-153000"}
@@ -53,6 +60,7 @@ DATA_DIR = "/app/data/walks"
 PAGE_PATH = os.path.join(HERE, "web", "index.html")
 STEPS_PATH = os.path.join(HERE, "steps_model.json")
 POLICY_PATH = os.path.join(HERE, "nav_model.json")
+MOUNT_PATH = os.path.join(HERE, "mount.json")
 WEB_PORT = 7000
 BROKER = "broker.emqx.io"   # as in the wearable: test.mosquitto.org is unreachable from Tufts
 TOPIC = "ME193/Sam/nav"
@@ -75,6 +83,17 @@ AXES_NOTE = "+Y up the shin (toward the knee), +Z forward out of the shin, +X to
 
 commands = queue.Queue()
 snapshot = {"state": "starting"}     # what the page sees; replaced whole, so reading it needs no lock
+
+try:
+    with open(MOUNT_PATH) as f:
+        MOUNT = json.load(f)
+except FileNotFoundError:
+    MOUNT = None
+ROT = np.array(MOUNT["rotation"], float) if MOUNT else np.eye(3)
+ACC_OFF = np.array(MOUNT["acc_offset_g"], float) if MOUNT else np.zeros(3)
+ACC_GAIN = np.array(MOUNT["acc_gain"], float) if MOUNT else np.ones(3)
+GYRO_OFF = np.array(MOUNT["gyro_offset_dps"], float) if MOUNT else np.zeros(3)
+TRAIN_GYRO_OFF = np.array(MOUNT["wearable_gyro_offset_dps"], float) if MOUNT else np.zeros(3)
 
 
 # ---- Web page (port 7000) ---------------------------------------------------
@@ -172,6 +191,8 @@ PICTURES = {   # 13 x 8
                  "0000111000000", "0000001000000", "0000001110000", "0000000011111"],
     "arrived":  ["0000000000000", "0000000000011", "0000000000110", "0000000001100",
                  "1100000011000", "0110000110000", "0011001100000", "0001111000000"],
+    "uturn":    ["0000000000000", "0001111110000", "0010000001000", "0010000001000",
+                 "1111100001000", "0111000001000", "0010000001000", "0000000001000"],
 }
 BRIGHT = 7
 
@@ -244,7 +265,7 @@ class Walk:
         self.log({"type": "start", "mode": self.mode, "person": self.person, "time": stamp,
                   "policy": policy.spec.get("summary") if self.policy else None,
                   "calib_s": nav.CALIB_S, "lag": nav.LAG, "hold_steps": HOLD_STEPS,
-                  "correct_steps": CORRECT_STEPS})
+                  "correct_steps": CORRECT_STEPS, "mount": MOUNT})
 
     def log(self, event):
         self.events.write(json.dumps(event) + "\n")
@@ -386,6 +407,8 @@ def drain():
             raw = np.frombuffer(bytes.fromhex(hexdata), dtype=">i2").reshape(n, 6).astype(float)
             raw[:, :3] /= ACC_LSB_PER_G
             raw[:, 3:] /= GYRO_LSB_PER_DPS
+            raw[:, :3] = ((raw[:, :3] - ACC_OFF) / ACC_GAIN) @ ROT.T
+            raw[:, 3:] = (raw[:, 3:] - GYRO_OFF) @ ROT.T + TRAIN_GYRO_OFF
             out.extend((first + i, tuple(raw[i])) for i in range(n))
         if n < MAX_BATCH:
             break
@@ -452,6 +475,7 @@ def loop():
             if not started:
                 print("IMU:", imu_state, flush=True)
                 print("step net:", counter.spec.get("summary"), flush=True)
+                print("mount:", MOUNT["rig"] if MOUNT else "the wearable's own (no mount.json)", flush=True)
                 print("policy:", "loaded" if load_policy() else "nav_model.json missing (demo mode only)", flush=True)
                 start_web()
                 started = True

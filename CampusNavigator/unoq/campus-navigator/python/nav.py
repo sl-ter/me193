@@ -22,7 +22,7 @@ import math
 import numpy as np
 
 RATE_HZ = 100
-ACTIONS = ["straight", "left", "right", "stairs", "arrived"]
+ACTIONS = ["straight", "left", "right", "stairs", "arrived", "uturn"]   # uturn: turn around, to the left
 CALIB_S = 2.0            # stand still this long at the start
 TILT_GAIN = 0.02         # per sample: how hard the accelerometer pulls the gravity estimate
 TILT_TOL_G = 0.15        # ...but only while |a| is within this of 1 g (foot flat on the ground)

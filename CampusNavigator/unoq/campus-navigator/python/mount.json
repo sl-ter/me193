@@ -1,0 +1,9 @@
+{
+ "rig": "partner's UNO Q: GY-521 with X up the shin, Y to the wearer's right, Z (component side) forward",
+ "rotation": [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+ "acc_offset_g": [-0.02, -0.05, -0.15],
+ "acc_gain": [1.08, 1.0, 1.04],
+ "gyro_offset_dps": [18.7, 11.35, -1.0],
+ "wearable_gyro_offset_dps": [-0.35, 2.15, 1.2],
+ "measured": "2026-11-23, raw g: flat component side up (-0.02, -0.05, +0.89); on the leg standing (+1.06, -0.15, -0.05); shin leaning forward (+0.73, -0.15, -0.90). Gyro lying still on the bench, stable 23.9-25.0 C. Y's gain is not measured."
+}

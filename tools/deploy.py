@@ -40,7 +40,8 @@ BOARD_APP_NAMES = {
 SSH_OPTS = [
     "-o", "ConnectTimeout=3",               # give up quickly on a dead address
     "-o", "BatchMode=yes",                  # never hang on a password prompt
-    "-o", "HostKeyAlias=unoq",              # same board identity for IP and .local
+    # same board identity for IP and .local; UNOQ_ALIAS=<name> for another board
+    "-o", f"HostKeyAlias={os.environ.get('UNOQ_ALIAS', 'unoq')}",
     "-o", "StrictHostKeyChecking=accept-new",  # trust the board on first connect
 ]
 

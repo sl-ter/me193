@@ -1,0 +1,5 @@
+# walks are kept local (raw IMU + people's initials); so are figures drawn from single walks
+data/
+figures/walks/
+figures/policy_held_out.png
+figures/nav_results.json

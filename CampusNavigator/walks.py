@@ -4,14 +4,20 @@ instruction that should have been shown at each step).
 
 Labels come from what the walker did, not from tapping during the walk:
 - demo walks: each turn in the heading (worked out afterwards, so it can look
-  ahead) becomes LEFT/RIGHT from LEAD steps before it starts to its end; the
-  two Stairs taps become STAIRS (from LEAD steps before the first tap to the
-  second); the last steps are ARRIVED; everything else is STRAIGHT.
+  ahead) becomes LEFT/RIGHT from LEAD steps before it starts to its end, but
+  no sooner than GAP steps after the last turn (the
+  first step is measured from the start's facing, so a turn made before it
+  counts too); the two Stairs taps become STAIRS (from LEAD steps before the
+  first tap to the second, but after a turn that leads to the stairs: "left",
+  then "stairs"); the last steps are ARRIVED; everything else is STRAIGHT.
+- any walk: a LEFT/RIGHT over a turn of more than UTURN_DEG becomes UTURN
+  (applied in labels(), from the heading, so DAgger walks get it too).
 - dagger walks: the instruction the policy showed (the expert let it stand),
   except where the expert tapped a correction.
 Either way they go into <walk>_labels.json as a short list of events, which
 you can edit by hand before training (label_walks.py prints them by step
-number). Later events win over earlier ones.
+number). Later events win over earlier ones. "exclude": true in that file
+keeps a walk out of training (a bad walk stays on disk, but isn't learned from).
 """
 import json
 import sys
@@ -32,6 +38,10 @@ LEAD = 7            # steps of warning before a turn or the stairs (~2 of them a
 ARRIVE = 4          # the last steps are "arrived"
 CORRECT_STEPS = 4   # must match main.py: a correction covers the tapped step and the next CORRECT_STEPS
 TURN_STEP_DEG = 8   # a step whose heading moved more than this (vs the step before) is part of a turn
+UTURN_DEG = 135     # a turn bigger than this is a U-turn ("left" alone would send you 90 deg)
+UTURN_PAUSE = 4     # ...counting two same-way turns this few steps apart as one (a hesitant U-turn)
+GAP = 4             # a turn's warning starts at least this many steps after the last turn ends, so
+                    # "straight" shows in between (the board's 2-step hold needs room to show it)
 
 
 def walk_names():
@@ -63,31 +73,46 @@ def load(name):
     return w
 
 
+def find_turns(h):
+    """[(first step, last step, degrees)] of each turn in a walk's per-step
+    heading, 0-based. The first step is measured from the start's facing (0)."""
+    n = len(h)
+    turning = np.abs(np.diff(h, prepend=0.0)) > TURN_STEP_DEG
+    out, i = [], 0
+    while i < n:
+        if turning[i]:
+            j = i
+            while j + 1 < n and turning[j + 1]:
+                j += 1
+            before, after = (h[i - 1] if i else 0.0), h[min(j + 1, n - 1)]
+            if abs(after - before) > nav.TURN_DEG:
+                out.append((i, j, after - before))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
 def auto_events(w):
     """Labels worked out from the walk (see the module docstring). Step
     numbers are 1-based, as the page and the board's log count them."""
     n = w["n"]
     ev = []
     if w["mode"] == "demo":
-        h = w["step_heading"]
-        turning = np.abs(np.diff(h, prepend=h[:1])) > TURN_STEP_DEG
-        i = 0
-        while i < n:
-            if turning[i]:
-                j = i
-                while j + 1 < n and turning[j + 1]:
-                    j += 1
-                before, after = h[max(i - 1, 0)], h[min(j + 1, n - 1)]
-                if abs(after - before) > nav.TURN_DEG:
-                    ev.append({"action": "left" if after > before else "right",
-                               "from": max(1, i + 1 - LEAD), "to": j + 1,
-                               "note": f"turn {after - before:+.0f} deg at steps {i + 1}-{j + 1}"})
-                i = j + 1
-            else:
-                i += 1
+        for i, j, deg in find_turns(w["step_heading"]):
+            start = max(1, i + 1 - LEAD)
+            if ev:
+                start = min(max(start, ev[-1]["to"] + GAP + 1), i + 1)
+            ev.append({"action": "left" if deg > 0 else "right", "from": start, "to": j + 1,
+                       "note": f"turn {deg:+.0f} deg at steps {i + 1}-{j + 1}"})
         taps = [e for e in w["events"] if e["type"] == "tap" and e["what"].startswith("stairs")]
+        turns = list(ev)
         for on, off in zip(taps[::2], taps[1::2] + [None]):
-            ev.append({"action": "stairs", "from": max(1, on["n"] + 1 - LEAD),
+            start = max(1, on["n"] + 1 - LEAD)
+            for t in turns:
+                if start <= t["to"] and t["from"] <= on["n"]:
+                    start = min(t["to"] + 1, on["n"] + 1)
+            ev.append({"action": "stairs", "from": start,
                        "to": off["n"] if off else n, "note": "Stairs taps"})
     else:
         for e in w["events"]:
@@ -125,4 +150,23 @@ def labels(w, doc=None):
         y = np.array([nav.ACTIONS.index(e.get("shown") or "straight") for e in w["steps"]])
     for e in doc["events"]:
         y[max(e["from"], 1) - 1:min(e["to"], w["n"])] = nav.ACTIONS.index(e["action"])
+    turn_ids = (nav.ACTIONS.index("left"), nav.ACTIONS.index("right"))
+    merged = []
+    for i, j, deg in find_turns(w["step_heading"]):
+        if merged and i - merged[-1][1] <= UTURN_PAUSE and deg * merged[-1][2] > 0:
+            merged[-1] = (merged[-1][0], j, merged[-1][2] + deg)
+        else:
+            merged.append((i, j, deg))
+    for i, j, deg in merged:
+        if abs(deg) > UTURN_DEG:
+            # the whole unbroken run of left/right that overlaps the U-turn,
+            # so no stray "left" is left over just after it
+            for k in range(max(0, i - LEAD), j + 1):
+                if y[k] in turn_ids:
+                    a, e = k, k
+                    while a > 0 and y[a - 1] == y[k]:
+                        a -= 1
+                    while e + 1 < len(y) and y[e + 1] == y[k]:
+                        e += 1
+                    y[a:e + 1] = nav.ACTIONS.index("uturn")
     return y

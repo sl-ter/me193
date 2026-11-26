@@ -45,7 +45,7 @@ NOISE_DEG = 3.0
 HOLD_STEPS = 2              # must match main.py
 MODEL_PATH = W.APP_PY / "nav_model.json"
 RESULTS_PATH = W.FIG_DIR / "nav_results.json"
-COLORS = {"straight": "#c9ccd1", "left": "#7a3db8", "right": "#c25e00", "stairs": "#00838f", "arrived": "#1f7a4d"}
+COLORS = {"straight": "#c9ccd1", "left": "#7a3db8", "right": "#c25e00", "stairs": "#00838f", "arrived": "#1f7a4d", "uturn": "#d81b60"}
 
 
 def route_features(H):
@@ -180,10 +180,15 @@ def load_all():
     out = []
     for name in W.walk_names():
         w = W.load(name)
+        if w["mode"] == "nav":
+            continue    # navigation runs are tests (and the graded runs), never training data
         if w["n"] < 5:
             print(f"skipping {name}: {w['n']} steps")
             continue
         doc = W.write_labels(w)
+        if doc.get("exclude"):
+            print(f"skipping {name}: excluded ({doc.get('why', 'see its _labels.json')})")
+            continue
         out.append({"name": name, "person": w["person"], "mode": w["mode"],
                     "H": w["step_heading"], "y": W.labels(w, doc)})
     return out

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>UNO Q Console</title>
+<style>
+  :root{
+    --bg:#f3f4f1; --surface:#ffffff; --fg:#17201c; --muted:#6a756e;
+    --wire:#dfe3dd; --accent:#0f9d7a; --accent-fg:#ffffff; --you:#e7efe9;
+    --ok:#1f9d57; --warn:#c2761b; --err:#c2403a;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --bg:#0e1411; --surface:#161d19; --fg:#e7ede9; --muted:#8c978f;
+    --wire:#283029; --accent:#2fd0a3; --accent-fg:#05120d; --you:#1d2621;
+    --ok:#3bd37e; --warn:#e0a24a; --err:#f0655e; color-scheme:dark;
+  }}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font-family:var(--ui);display:flex;flex-direction:column;overflow:hidden}
+  .gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+  header{background:var(--surface);border-bottom:1px solid var(--wire);padding-block:.6rem;
+    display:flex;align-items:center;gap:.75rem;padding-top:max(.6rem,env(safe-area-inset-top,0px))}
+  .brand{display:flex;flex-direction:column;min-width:0;flex:1}
+  .brand h1{font-size:1.02rem;font-weight:700;margin:0;letter-spacing:.2px}
+  .brand .topic{font-family:var(--mono);font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conn{display:flex;align-items:center;gap:.4rem;font-size:.75rem;color:var(--muted);white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
+  .dot.err{background:var(--err)}
+  .gear{border:1px solid var(--wire);background:transparent;color:var(--fg);border-radius:9px;width:34px;height:34px;font-size:1rem;cursor:pointer;flex:none}
+  .gear:hover{border-color:var(--accent)}
+
+  #settings{border-bottom:1px solid var(--wire);background:var(--surface);padding-block:.75rem;display:grid;gap:.6rem}
+  #settings[hidden]{display:none}
+  #settings label{display:grid;gap:.25rem;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  #settings input{font-family:var(--mono);font-size:.85rem;padding:.5rem .6rem;border:1px solid var(--wire);border-radius:8px;background:var(--bg);color:var(--fg)}
+  #settings .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+  #settings button{font-weight:600;font-size:.82rem;padding:.5rem .9rem;border:none;border-radius:8px;background:var(--accent);color:var(--accent-fg);cursor:pointer}
+  #settings .hint{font-size:.72rem;color:var(--muted);line-height:1.4;flex:1;min-width:200px}
+  code{font-family:var(--mono)}
+
+  main{flex:1;overflow-y:auto;overflow-x:hidden;padding-block:1rem}
+  .log{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:.7rem}
+  .msg{display:flex;flex-direction:column;gap:.2rem;max-width:88%;min-width:0}
+  .msg .who{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600}
+  .bubble{padding:.55rem .75rem;border-radius:12px;font-size:.9rem;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}
+  .msg.you{align-self:flex-end;align-items:flex-end}
+  .msg.you .bubble{background:var(--you);border:1px solid var(--wire);border-bottom-right-radius:4px;font-family:var(--mono)}
+  .msg.q .bubble{background:var(--surface);border:1px solid var(--wire);border-bottom-left-radius:4px}
+  .msg.sys{align-self:center;max-width:94%}
+  .msg.sys .bubble{background:transparent;border:1px dashed var(--wire);color:var(--muted);font-size:.78rem;font-family:var(--mono);text-align:center}
+  .msg .ts{font-size:.64rem;color:var(--muted);font-variant-numeric:tabular-nums}
+
+  .thinking{max-width:720px;margin:0 auto .2rem;min-height:1.1rem}
+  .thinking span{display:inline-flex;align-items:center;gap:.5rem;font-family:var(--mono);font-size:.78rem;color:var(--accent)}
+  .pulse{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+  @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+  footer{border-top:1px solid var(--wire);background:var(--surface);padding-block:.6rem;padding-bottom:max(.6rem,env(safe-area-inset-bottom,0px))}
+  .quick{max-width:720px;margin:0 auto .5rem;display:flex;gap:.4rem;flex-wrap:wrap}
+  .quick button{font-family:var(--mono);font-size:.74rem;padding:.3rem .6rem;border:1px solid var(--wire);background:transparent;color:var(--muted);border-radius:7px;cursor:pointer}
+  .quick button:hover{border-color:var(--accent);color:var(--accent)}
+  .composer{max-width:720px;margin:0 auto;display:flex;gap:.5rem;align-items:flex-end}
+  #input{flex:1;min-width:0;resize:none;font-family:var(--ui);font-size:.92rem;line-height:1.4;padding:.6rem .7rem;border:1px solid var(--wire);border-radius:11px;background:var(--bg);color:var(--fg);max-height:120px}
+  #input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  #send{flex:none;border:none;border-radius:11px;background:var(--accent);color:var(--accent-fg);font-weight:700;font-size:.9rem;padding:.6rem 1.1rem;cursor:pointer}
+  #send:disabled{opacity:.45;cursor:not-allowed}
+</style>
+</head>
+<body>
+<header class="gut">
+  <button class="gear" id="gear" title="Settings" aria-label="Settings">⚙</button>
+  <div class="brand"><h1>UNO Q Console</h1><span class="topic" id="topicLabel">ME193/q/sam</span></div>
+  <div class="conn"><span class="dot" id="dot"></span><span id="connLabel">offline</span></div>
+</header>
+
+<div id="settings" class="gut" hidden>
+  <label>Q name<input id="qname" value="sam" autocomplete="off" spellcheck="false"></label>
+  <label>Broker (WebSocket URL)<input id="broker" value="wss://test.mosquitto.org:8081" autocomplete="off" spellcheck="false"></label>
+  <div class="row"><button id="apply">Connect</button>
+    <span class="hint">Publishes to <code>&lt;name&gt;/cmd</code>, listens on <code>&lt;name&gt;/status</code>. Needs <code>wss://</code> (this page is HTTPS). final-q must be running on the board.</span>
+  </div>
+</div>
+
+<main class="gut"><div class="log" id="log"></div></main>
+<div class="thinking gut" id="thinking" aria-live="polite"></div>
+
+<footer class="gut">
+  <div class="quick" id="quick"></div>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="Talk to the Q…  (e.g. write HI on the matrix)" autocomplete="off"></textarea>
+    <button id="send">Send</button>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  var LS="unoq-console-v1";
+  var cfg={name:"sam",broker:"wss://test.mosquitto.org:8081"};
+  try{var s=localStorage.getItem(LS);if(s)cfg=Object.assign(cfg,JSON.parse(s));}catch(e){}
+  var el=function(id){return document.getElementById(id);};
+  var logEl=el("log"),dot=el("dot"),connLabel=el("connLabel"),topicLabel=el("topicLabel");
+  var input=el("input"),sendBtn=el("send"),thinkEl=el("thinking");
+  var client=null,cmdTopic="",statusTopic="",lastAction="idle",connectedOnce=false,timer=null;
+
+  function fmtTime(ts){var d=ts?new Date(ts*1000):new Date();return d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});}
+  function addMsg(role,text,ts){
+    var wrap=document.createElement("div");wrap.className="msg "+role;
+    if(role!=="sys"){var who=document.createElement("div");who.className="who";who.textContent=role==="you"?"you":"Q";wrap.appendChild(who);}
+    var b=document.createElement("div");b.className="bubble";b.textContent=text;wrap.appendChild(b);
+    if(role!=="sys"){var t=document.createElement("div");t.className="ts";t.textContent=fmtTime(ts);wrap.appendChild(t);}
+    logEl.appendChild(wrap);var m=logEl.parentElement;m.scrollTop=m.scrollHeight;
+  }
+  function setThinking(action){
+    if(!action||action==="idle"){thinkEl.innerHTML="";return;}
+    thinkEl.innerHTML="";var s=document.createElement("span");
+    var p=document.createElement("span");p.className="pulse";s.appendChild(p);
+    var txt=document.createElement("span");txt.textContent="Q is "+action+"…";s.appendChild(txt);thinkEl.appendChild(s);
+  }
+  function setConn(state){
+    dot.className="dot"+(state==="on"?" on":state==="err"?" err":"");
+    connLabel.textContent={on:"connected",off:"offline",err:"error",connecting:"connecting…"}[state]||state;
+    sendBtn.disabled=state!=="on";
+  }
+  function connect(){
+    if(client){try{client.end(true);}catch(e){}}
+    if(timer){clearTimeout(timer);}
+    cmdTopic="ME193/q/"+cfg.name+"/cmd";statusTopic="ME193/q/"+cfg.name+"/status";
+    topicLabel.textContent="ME193/q/"+cfg.name;setConn("connecting");connectedOnce=false;
+    var id="qconsole-"+Math.random().toString(16).slice(2,10);
+    try{client=mqtt.connect(cfg.broker,{clientId:id,reconnectPeriod:3000,connectTimeout:8000,clean:true});}
+    catch(e){setConn("err");addMsg("sys","could not start client: "+e.message);return;}
+    timer=setTimeout(function(){if(!connectedOnce){addMsg("sys","Still not connected. Check the broker URL in settings (⚙), and that the board/broker are reachable.");}},12000);
+    client.on("connect",function(){connectedOnce=true;if(timer)clearTimeout(timer);setConn("on");client.subscribe(statusTopic);});
+    client.on("reconnect",function(){setConn("connecting");});
+    client.on("close",function(){if(connLabel.textContent!=="connecting…")setConn("off");});
+    client.on("error",function(err){setConn("err");addMsg("sys","broker error: "+(err&&err.message||err));});
+    client.on("message",function(topic,payload){
+      if(topic!==statusTopic)return;
+      var txt=payload.toString(),data=null;try{data=JSON.parse(txt);}catch(e){}
+      if(!data){addMsg("q",txt);return;}
+      if("reply" in data){setThinking(null);addMsg("q",String(data.reply),data.ts);return;}
+      var act=data.current_action;
+      if(act&&act!==lastAction){lastAction=act;setThinking(act);}
+    });
+  }
+  function send(){
+    var text=input.value.trim();if(!text||!client||sendBtn.disabled)return;
+    client.publish(cmdTopic,text);addMsg("you",text);input.value="";input.style.height="auto";setThinking("thinking");
+  }
+  input.addEventListener("input",function(){input.style.height="auto";input.style.height=Math.min(input.scrollHeight,120)+"px";});
+  input.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+  sendBtn.addEventListener("click",send);
+  ["status","scan the fleet","write HI on the matrix"].forEach(function(cmd){
+    var b=document.createElement("button");b.textContent=cmd;
+    b.addEventListener("click",function(){input.value=cmd;send();});el("quick").appendChild(b);
+  });
+  el("gear").addEventListener("click",function(){el("settings").hidden=!el("settings").hidden;});
+  el("qname").value=cfg.name;el("broker").value=cfg.broker;
+  el("apply").addEventListener("click",function(){
+    cfg.name=el("qname").value.trim()||"sam";cfg.broker=el("broker").value.trim()||"wss://test.mosquitto.org:8081";
+    try{localStorage.setItem(LS,JSON.stringify(cfg));}catch(e){}
+    el("settings").hidden=true;lastAction="idle";connect();
+  });
+  if(typeof mqtt==="undefined"){setConn("err");addMsg("sys","MQTT library failed to load (check your network).");}
+  else{addMsg("sys","Console ready. Connecting — make sure final-q is running on the board.");connect();}
+})();
+</script>
+</body>
+</html>

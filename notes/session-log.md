@@ -990,3 +990,11 @@ real bugs plus a round of feature requests.
 - Latency knobs tested and rejected on this board: `reasoning_effort` (TypeError, not accepted by the brick), `/no_think` (slower, not honored). Grammar path is ~2× faster but drops accuracy (100→67%), so kept reasoning-first.
 - **Committed + pushed** `FinalProject/` to `sl-ter/me193` — first push of the final-project code; the GitHub-link deliverable is now met.
 - Scope (2026-12-05): Meshtastic/LoRa **cut**, BadUSB **cut**, Orbic **likely cut**. Target set = Q + Bjorn + this laptop as the fake target.
+
+## Final project: Bjorn integration live — Q drives Bjorn over the hotspot — 2026-12-05
+
+- **Network:** Q + Bjorn + Canis all on the iPhone hotspot (`172.20.10.0/28`, only my gear → self-scoping). Q↔Bjorn over Wi-Fi — no USB-gadget/hub (macOS won't bring up the Pi gadget anyway). mDNS `bjorn.local` does NOT resolve inside the Q's app container → use Bjorn's hotspot IP (`172.20.10.3`, DHCP; `BJORN_URL` overrides).
+- **Bjorn's real control API** (its `webapp.py`, `:8000`): `GET /netkb_data_json` (hosts/ports), `POST /start_orchestrator` (⚠ full auto scan+**ATTACK**, ignores `manual_mode` — never call blind), `POST /stop_orchestrator`, `POST /execute_manual_attack {ip,port,action}` (the decision-gated attack), `GET /list_credentials`. 17 actions in `config/actions.json` (NetworkScanner, NmapVulnScanner, *Bruteforce, StealFiles*).
+- **Wired into `final-q`:** `bjorn_scan` (reads netkb — recon, safe) + `bjorn_attack` (`execute_manual_attack` — decision-gated, NOT auto-run). New `python/bjorn.py` = stdlib `urllib` client.
+- **Verified live:** "scan my network" over MQTT → Q → `bjorn_scan` → real netkb (4 hosts: phone ftp/dns, Q ssh, Bjorn ssh, Mac :5000) → two-pass brief, ~40 s.
+- **Open:** (a) pass-2 on the 0.8B garbles netkb facts in the brief → tune (raw-accurate vs reasoned-prose). (b) Attack demo needs a deliberate weak-SSH target — the Mac has no SSH open. (c) `start_orchestrator` auto-attacks → recon reads netkb; attacks go only through `execute_manual_attack`.

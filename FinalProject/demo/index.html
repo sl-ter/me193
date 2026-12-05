@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Q Orchestration</title>
+<style>
+  :root{
+    --bg:#f3f4f1; --surface:#ffffff; --sunk:#eef0ec; --fg:#17201c; --muted:#6a756e;
+    --wire:#dfe3dd; --accent:#0f9d7a; --accent2:#2b6cb0; --accent-fg:#fff;
+    --hot:#c2403a; --warn:#c2761b; --ok:#1f9d57;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --bg:#0e1411; --surface:#161d19; --sunk:#10160f; --fg:#e7ede9; --muted:#8c978f;
+    --wire:#283029; --accent:#2fd0a3; --accent2:#5aa9e6; --accent-fg:#05120d;
+    --hot:#f0655e; --warn:#e0a24a; --ok:#3bd37e; color-scheme:dark;
+  }}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--fg);font-family:var(--ui);display:flex;flex-direction:column;overflow:hidden}
+  .gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+  header{background:var(--surface);border-bottom:1px solid var(--wire);padding-block:.6rem;
+    display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding-top:max(.6rem,env(safe-area-inset-top,0px))}
+  header h1{font-size:1rem;font-weight:700;margin:0;flex:1;min-width:120px;letter-spacing:.2px}
+  .seg{display:inline-flex;border:1px solid var(--wire);border-radius:9px;overflow:hidden}
+  .seg button{border:none;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;font-weight:600;padding:.35rem .7rem;cursor:pointer}
+  .seg button.on{background:var(--accent);color:var(--accent-fg)}
+  .conn{display:flex;align-items:center;gap:.35rem;font-size:.72rem;color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.on{background:var(--ok)} .dot.err{background:var(--hot)}
+
+  .bar{background:var(--surface);border-bottom:1px solid var(--wire);padding-block:.5rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+  .bar input{flex:1;min-width:160px;font-family:var(--ui);font-size:.88rem;padding:.45rem .6rem;border:1px solid var(--wire);border-radius:9px;background:var(--bg);color:var(--fg)}
+  .bar button{border:none;border-radius:9px;background:var(--accent);color:var(--accent-fg);font-weight:600;font-size:.85rem;padding:.45rem .9rem;cursor:pointer}
+  .bar button.ghost{background:transparent;border:1px solid var(--wire);color:var(--fg)}
+  .bar .chip{font-family:var(--mono);font-size:.72rem;padding:.3rem .55rem;border:1px solid var(--wire);border-radius:7px;color:var(--muted);background:transparent;cursor:pointer}
+  .bar .chip:hover{border-color:var(--accent);color:var(--accent)}
+
+  main{flex:1;overflow-y:auto;overflow-x:hidden;padding-block:1rem}
+  .wrap{max-width:860px;margin:0 auto;display:grid;gap:.7rem}
+
+  .stage{border:1px solid var(--wire);border-radius:13px;background:var(--surface);padding:.7rem .85rem;position:relative;transition:border-color .2s,box-shadow .2s,opacity .2s;opacity:.62}
+  .stage.active{opacity:1;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+  .stage.attack.active{border-color:var(--hot);box-shadow:0 0 0 3px color-mix(in srgb,var(--hot) 16%,transparent)}
+  .stage .head{display:flex;align-items:center;gap:.5rem;font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700}
+  .stage .n{width:1.3rem;height:1.3rem;border-radius:50%;display:grid;place-items:center;background:var(--sunk);color:var(--muted);font-size:.72rem;flex:none}
+  .stage.active .n{background:var(--accent);color:var(--accent-fg)}
+  .stage.attack.active .n{background:var(--hot);color:#fff}
+  .stage .body{margin-top:.35rem;font-size:.9rem;line-height:1.45;min-height:1.2rem;overflow-wrap:anywhere}
+  .stage .sub{font-family:var(--mono);font-size:.78rem;color:var(--muted);white-space:pre-wrap;margin-top:.25rem}
+  .arrow{height:.9rem;display:grid;place-items:center;color:var(--wire);font-size:.9rem}
+  .arrow.live{color:var(--accent)}
+
+  .pulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:.4rem;animation:pulse 1s ease-in-out infinite;vertical-align:middle}
+  @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+  @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+  .hosts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}
+  .host{font-family:var(--mono);font-size:.74rem;padding:.25rem .5rem;border:1px solid var(--wire);border-radius:7px;color:var(--muted)}
+  .host.found{color:var(--fg);border-color:var(--accent2)}
+  .host.cracked{color:#fff;background:var(--hot);border-color:var(--hot)}
+  .brief{background:var(--sunk);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:.5rem .7rem;font-size:.9rem;line-height:1.5;margin-top:.3rem}
+  .footnote{max-width:860px;margin:.3rem auto 0;color:var(--muted);font-size:.74rem;text-align:center}
+</style>
+</head>
+<body>
+<header class="gut">
+  <h1>Q Orchestration</h1>
+  <div class="seg" id="mode">
+    <button data-m="replay" class="on">Replay</button>
+    <button data-m="live">Live</button>
+  </div>
+  <div class="conn" id="connBox" hidden><span class="dot" id="dot"></span><span id="connLabel">offline</span></div>
+</header>
+
+<div class="bar gut" id="replayBar">
+  <button id="play">▶ Play the mission</button>
+  <button id="restart" class="ghost">↻ Restart</button>
+  <span class="footnote" style="margin:0;flex:1">Scripted recon → decision → attack → brief — the full story, demo-proof.</span>
+</div>
+
+<div class="bar gut" id="liveBar" hidden>
+  <input id="input" placeholder="Talk to the Q…  (e.g. scan the fleet)" autocomplete="off">
+  <button id="send">Send</button>
+  <span class="chip" data-c="scan the fleet">scan the fleet</span>
+  <span class="chip" data-c="status">status</span>
+</div>
+
+<main class="gut"><div class="wrap" id="wrap"></div>
+  <div class="footnote" id="foot"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  // ---- the six stages of the pipeline ----
+  var STAGES=[
+    {id:"op",   n:1, label:"Operator — plain English"},
+    {id:"mqtt", n:2, label:"MQTT — command & coordination bus"},
+    {id:"q",    n:3, label:"Q · the LLM brain (reason)"},
+    {id:"tool", n:4, label:"Tooling — skill / Bjorn", attack:true},
+    {id:"tgt",  n:5, label:"Target — fleet / lab host", attack:true},
+    {id:"brief",n:6, label:"Intelligence brief"}
+  ];
+  var wrap=document.getElementById("wrap"), el=function(i){return document.getElementById(i);};
+  var nodes={};
+  STAGES.forEach(function(s,i){
+    var d=document.createElement("div"); d.className="stage"+(s.attack?" attack":""); d.id="st-"+s.id;
+    d.innerHTML='<div class="head"><span class="n">'+s.n+'</span>'+s.label+'</div>'+
+                '<div class="body" id="bd-'+s.id+'"></div><div class="sub" id="sb-'+s.id+'"></div>';
+    wrap.appendChild(d); nodes[s.id]=d;
+    if(i<STAGES.length-1){var a=document.createElement("div");a.className="arrow";a.id="ar-"+s.id;a.textContent="▼";wrap.appendChild(a);}
+  });
+  function reset(){STAGES.forEach(function(s){nodes[s.id].classList.remove("active");el("bd-"+s.id).innerHTML="";el("sb-"+s.id).textContent="";var ar=el("ar-"+s.id);if(ar)ar.classList.remove("live");});}
+  function activate(id){STAGES.forEach(function(s){nodes[s.id].classList.toggle("active",s.id===id);});
+    for(var i=0;i<STAGES.length;i++){var ar=el("ar-"+STAGES[i].id);if(ar)ar.classList.toggle("live",STAGES[i].id===id);}}
+  function body(id,html){el("bd-"+id).innerHTML=html;}
+  function sub(id,txt){el("sb-"+id).textContent=txt;}
+  function thinking(id,txt){el("bd-"+id).innerHTML='<span class="pulse"></span>'+txt;}
+
+  // ================= REPLAY =================
+  var hostsHTML=function(list){return '<div class="hosts">'+list.map(function(h){return '<span class="host '+(h.s||"")+'">'+h.t+'</span>';}).join("")+'</div>';};
+  // each step: [delay ms, fn]
+  var SCRIPT=[
+    [0,   function(){reset();}],
+    [400, function(){activate("op");body("op","“Assess my network and tell me what's weak.”");}],
+    [1100,function(){activate("mqtt");sub("mqtt","publish ME193/q/sam/cmd");}],
+    [1000,function(){activate("q");thinking("q","interpreting…");}],
+    [1400,function(){thinking("q","reasoning → run mqtt_recon + bjorn_scan");}],
+    [1200,function(){activate("tool");body("tool","mqtt_recon — watching ME193/q/+/");sub("tool","maya · carl · dana seen on the bus");}],
+    [1400,function(){body("tool","bjorn_scan — probing the lab");sub("tool","nmap sweep over the hotspot");}],
+    [1400,function(){activate("tgt");body("tgt","Lab hosts");el("bd-tgt").innerHTML+=hostsHTML([{t:"my-laptop",s:"found"}]);sub("tgt","1 host up · ports 22 (ssh), 445 (smb)");}],
+    [1500,function(){activate("q");thinking("q","reasoning over netkb + roster…");}],
+    [1600,function(){activate("brief");body("brief","");el("bd-brief").innerHTML='<div class="brief">One host on the lab net: <b>my-laptop</b>. SSH is open with a weak password; an SMB share is exposed. The fleet (maya, carl, dana) is idle. Easiest way in: brute-force SSH.</div>';}],
+    [1700,function(){activate("op");body("op","“Go ahead — break into the laptop.”");sub("op","the one human decision");}],
+    [1100,function(){activate("q");thinking("q","reasoning → bjorn_attack(my-laptop, ssh)");}],
+    [1200,function(){nodes.tool.classList.add("attack");activate("tool");thinking("tool","SSHBruteforce — trying credentials…");sub("tool","root:toor · pi:raspberry · admin:admin …");}],
+    [1800,function(){activate("tgt");el("bd-tgt").innerHTML='Lab hosts'+hostsHTML([{t:"my-laptop",s:"cracked"}]);sub("tgt","CRACKED — pi:raspberry");}],
+    [1300,function(){activate("tool");thinking("tool","steal_files_ssh — exfiltrating…");sub("tool","GET /home/sam/secrets.txt");}],
+    [1500,function(){activate("q");thinking("q","reasoning over loot…");}],
+    [1500,function(){activate("brief");el("bd-brief").innerHTML='<div class="brief"><b>Owned.</b> Cracked <b>my-laptop</b> over SSH (pi:raspberry) and pulled <code>secrets.txt</code>. One weak credential was the whole chain. Recommend: key-only SSH, close 445.</div>';}],
+    [1900,function(){nodes.tool.classList.remove("attack");activate("op");body("op","— Blue side —  a forged takeover hits my Q");sub("op","attacker publishes to ME193/q/sam/cmd");}],
+    [1200,function(){activate("mqtt");sub("mqtt","unsigned command on the bus");}],
+    [1100,function(){activate("tool");nodes.tool.classList.add("attack");thinking("tool","guard: verifying signature…");}],
+    [1300,function(){activate("brief");nodes.tool.classList.remove("attack");el("bd-brief").innerHTML='<div class="brief" style="border-color:var(--ok)"><b>Rejected.</b> The signed-command guard dropped the forged command (bad signature). The same injection that owns an unprotected Q bounces off this one.</div>';}],
+    [1400,function(){activate(null);el("foot")&&(el("foot").textContent="Mission complete — recon → decision → attack → loot → blue defense.");}]
+  ];
+  var tHandles=[];
+  function playReplay(){
+    stopReplay(); reset(); var t=0;
+    SCRIPT.forEach(function(step){ t+=step[0]; tHandles.push(setTimeout(step[1],t)); });
+  }
+  function stopReplay(){tHandles.forEach(clearTimeout);tHandles=[];}
+
+  // ================= LIVE (fleet / MQTT) =================
+  var client=null, lastAct="";
+  var BROKER="wss://test.mosquitto.org:8081", NAME="sam";
+  function liveConnect(){
+    el("connBox").hidden=false;
+    if(typeof mqtt==="undefined"){el("dot").className="dot err";el("connLabel").textContent="mqtt lib failed";return;}
+    el("connLabel").textContent="connecting…";
+    client=mqtt.connect(BROKER,{clientId:"qorch-"+Math.random().toString(16).slice(2,9),reconnectPeriod:3000,connectTimeout:8000});
+    client.on("connect",function(){el("dot").className="dot on";el("connLabel").textContent="connected";client.subscribe("ME193/q/"+NAME+"/status");});
+    client.on("close",function(){el("dot").className="dot";el("connLabel").textContent="offline";});
+    client.on("error",function(){el("dot").className="dot err";el("connLabel").textContent="error";});
+    client.on("message",function(topic,payload){
+      var d;try{d=JSON.parse(payload.toString());}catch(e){return;}
+      if("reply" in d){activate("brief");el("bd-brief").innerHTML='<div class="brief">'+String(d.reply)+'</div>';return;}
+      var act=d.current_action;
+      if(act&&act!==lastAct){lastAct=act;
+        if(/recon|scan/i.test(act)){activate("tool");body("tool",act);}
+        else if(/reason/i.test(act)){activate("q");thinking("q",act);}
+        else if(act==="interpreting"){activate("q");thinking("q","interpreting…");}
+        else if(act!=="idle"){activate("tool");body("tool",act);}
+      }
+    });
+  }
+  function liveSend(){
+    var v=el("input").value.trim(); if(!v||!client)return;
+    reset(); activate("op"); body("op","“"+v+"”");
+    setTimeout(function(){activate("mqtt");sub("mqtt","publish ME193/q/"+NAME+"/cmd");},300);
+    client.publish("ME193/q/"+NAME+"/cmd",v); el("input").value="";
+  }
+  function liveStop(){if(client){try{client.end(true);}catch(e){}client=null;}el("connBox").hidden=true;}
+
+  // ---- mode switching ----
+  function setMode(m){
+    document.querySelectorAll("#mode button").forEach(function(b){b.classList.toggle("on",b.dataset.m===m);});
+    if(m==="replay"){el("replayBar").hidden=false;el("liveBar").hidden=true;liveStop();stopReplay();reset();playReplay();}
+    else{el("replayBar").hidden=true;el("liveBar").hidden=false;stopReplay();reset();el("foot").textContent="Live over MQTT — fleet recon + reasoning work today; the Bjorn lane is shown in Replay.";liveConnect();}
+  }
+  document.querySelectorAll("#mode button").forEach(function(b){b.addEventListener("click",function(){setMode(b.dataset.m);});});
+  el("play").addEventListener("click",playReplay);
+  el("restart").addEventListener("click",function(){stopReplay();reset();});
+  el("send").addEventListener("click",liveSend);
+  el("input").addEventListener("keydown",function(e){if(e.key==="Enter")liveSend();});
+  document.querySelectorAll("#liveBar .chip").forEach(function(c){c.addEventListener("click",function(){el("input").value=c.dataset.c;liveSend();});});
+
+  // boot in replay
+  playReplay();
+})();
+</script>
+</body>
+</html>

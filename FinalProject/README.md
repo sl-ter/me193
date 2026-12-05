@@ -1,80 +1,96 @@
-# Final project — an LLM on the UNO Q — 11/25
+# Final project — an LLM on the Arduino UNO Q
 
-A small language model running on the Arduino UNO Q takes commands over MQTT,
-turns them into **skills** (LED matrix, MQTT replies, and — in later stages —
-IMU, Pwnagotchi wireless intel, a LoRa channel, and an iPhone voice front-end),
-runs them, and reports back. The through-line is **LLM-orchestrated red/blue
-threat intelligence**: you speak plain English to the LLM on the Q and it
-commands a small fleet. Full plan (layers, priorities, rules of engagement,
-dependency flags) lives in the vault note `me193; Final Project.md`.
+A small language model running **on** the Arduino UNO Q takes commands over MQTT, turns
+them into **skills**, acts, and reports back — the through-line is **LLM-orchestrated
+red/blue threat intelligence**: you speak plain English to the LLM on the Q and it runs a
+real security operation, from fleet recon over the class MQTT fabric to driving a physical
+offensive gadget (**Bjorn**, a Pi Zero) through recon → break-in → loot, then briefs you
+back in English.
 
-Command channel (the assignment): `ME193/q/sam/cmd`. The brief uses
-`ws://test.mosquitto.org:8080`; this app subscribes over **TCP 1883** — the same
-broker and topic space, so a command published over ws:8080 still arrives.
+Three devices, nothing else: **the Q** (the natural-language brain), **Bjorn** (the
+offensive tool the Q drives over USB), and **a laptop** (the console *and* the consenting
+victim). The attack runs over a phone hotspot that holds only those devices — so it stays
+scoped to gear the operator owns, off any production network.
 
-## Build stages
+> **Rules of engagement:** targets are the operator's own devices only (and classmates' Qs
+> *with opt-in* for the MQTT demo). Never the Tufts network or any non-consenting host. The
+> RoE is part of the writeup, not an afterthought.
 
-Built in stages so a gradeable artifact exists early (Kat's advice). The code
-is structured so later stages only *add* skills and swap one function:
+## How it works
 
-0. **No model** — fixed skill-calls over MQTT prove the `MQTT → dispatcher →
-   Bridge → LED matrix` path. ← **this commit**
-1. **The gate** — get a small LLM running on the Q; measure it; pick a model
-   (`llm_bench.py`). ← **this commit (harness; needs the board for real numbers)**
-2. Grammar-constrain the model to the skill-call schema (`grammar/skill_call.gbnf`).
-3. Skill library (led_text, imu_yaw, status, refuse).
-4. Trust gate + `/status`.  ← core fully gradeable
-5. Layer A — MQTT recon + takeover + defense.
-6. Layer C — Pwnagotchi wireless intel.
-7. Layers D (BadUSB) + B (LoRa) + E (iPhone voice).
+```
+English command ─MQTT→ Q's LLM ─(two-pass)→ skills / drive Bjorn ─→ act ─MQTT→ brief back
+```
+
+- **Runtime:** the LLM runs on the Q's Linux side via Arduino's first-party **`arduino:llm`
+  brick** (a `llama-server` sidecar, OpenAI API) — no hand-built runtime. Board model:
+  **Qwen3.5-0.8B-Q4_0** (won the on-board comparison: 100% skill-call / 100% refusal).
+- **Reasoning agent (not a router):** `interpret()` is a **two-pass loop** — pass 1 routes the
+  command to skills; when it gathers observations (e.g. `mqtt_recon`), pass 2 reasons over them
+  and writes a plain-English brief. A GBNF grammar is kept only as a parse fallback (it
+  suppresses the thinking step, so it's not primary).
+- **Layer A (red/blue over MQTT):** `mqtt_recon` passively watches the whole `ME193/q/+/` bus
+  (sees every Q, acts only on its own `cmd`); a **signed-command guard** (HMAC + nonce +
+  timestamp) drops forged/replayed "takeover" commands.
+- **Layer C (Bjorn, the centerpiece):** the Q drives Bjorn's API over USB to scan / brute-force /
+  exfil the laptop over the hotspot, then turns Bjorn's `netkb` + loot into a brief.
+
+## Web console
+
+A browser console to talk to the on-board LLM and watch it think, over MQTT WebSockets —
+served via GitHub Pages:
+
+**https://sl-ter.github.io/me193/FinalProject/console/**
+
+(Needs `final-q` running on the board. Source: `console/index.html`.)
 
 ## Layout
 
-- `unoq/final-q/` — the App Lab app (deploy with `tools/deploy.py`):
-  - `python/main.py` — MQTT in → `interpret()` → skill dispatch → MQTT reply.
-    `interpret()` is the one function the LLM slots into at stage 1+; everything
-    else stays put.
-  - `python/matrix_text.py` — 5×7 font + 8×13 scroll frames (from ArduinoDisplay).
+- `unoq/final-q/` — the App Lab app (deploy with `../../tools/deploy.py`):
+  - `python/main.py` — MQTT in → `interpret()` (LLM, two-pass) → skill dispatch → MQTT reply;
+    `mqtt_recon`, the signed-command guard, and the skill library live here.
+  - `python/matrix_text.py` — 5×7 font + scroll frames for the LED matrix.
   - `sketch/sketch.ino` — STM32 side: `Bridge.provide("draw", …)` → LED matrix.
-- `commander.py` — laptop test client (publish commands, print replies).
-- `llm_bench.py` — stage-1 feasibility + ≥2-model comparison harness.
-- `grammar/skill_call.gbnf` — the skill-call JSON grammar.
+- `unoq/llm-bench-board/` — on-board ≥2-model comparison app (a deliverable artifact).
+- `unoq/llm-tune/`, `unoq/llm-probe/` — latency/accuracy sweep + proof-of-life apps.
+- `commander.py` — laptop test client (publish commands, print replies; `--sign` support).
+- `console/index.html` — the web console (above).
+- `llm_bench.py` — earlier laptop pre-filter harness.
+- `grammar/skill_call.gbnf` — the skill-call grammar (fallback path).
 
 ## Skill-call schema
 
-A command is one skill-call, a list of them (run in order), or (stage 1+) plain
-English. A skill-call:
+A command is plain English, a single skill-call, or a list of them (run in order):
 
 ```json
 {"skill": "led_text", "args": {"text": "HI"}}
 ```
 
-Skills so far: `led_text` (scroll text), `mqtt_say` (publish `message` to `topic`),
-`status` (report current action), `refuse` (decline out-of-scope).
+Skills: `led_text` (scroll text), `mqtt_say` (publish to a topic), `mqtt_recon` (map the class
+bus), `status` (report current action), `refuse` (decline out-of-scope).
 
 ## Run it
 
 ```bash
-# 1. Deploy to the board (USB or Wi-Fi, per tools/README.md)
+# 1. Deploy the app to the board (USB or Wi-Fi; see ../tools/README.md)
 python3 tools/deploy.py FinalProject/unoq/final-q
+#    The arduino:llm brick auto-launches the model sidecar. Install models headlessly
+#    via the App-CLI daemon (PUT :8800/v1/models/<id>) — see the session log.
 
-# 2. From the laptop, drive it (stage 0 — no model needed):
+# 2. Drive it from the laptop (use the repo venv so paho is available):
 cd FinalProject
-python commander.py led_text "HI"          # scrolls HI
-python commander.py demo                     # HI, then "I am done" over MQTT
-python commander.py status
+/path/to/venv/bin/python commander.py nl "write HI then tell me over MQTT you are done"
+/path/to/venv/bin/python commander.py nl "scan the fleet and tell me who looks interesting"
+/path/to/venv/bin/python commander.py status
 
-# 3. Stage-1 gate (run ON the board for real numbers):
-#    pip install llama-cpp-python, set MODELS paths in llm_bench.py, then:
-python3 llm_bench.py
+# 3. Or just open the web console (above) and talk to it there.
 ```
 
-`/status` is published (retained) to `ME193/q/sam/status` every 30 s and on every
-command, so a monitor can always see the board is alive and what it's doing.
+`/status` is published (retained) to `ME193/q/sam/status` every 30 s and on every command, so a
+monitor — or the console — always sees the board is alive and what it's doing.
 
-## Hardware notes
+## Notes
 
-- Needs the **4 GB** UNO Q if possible (2 GB works but is tight with LLM +
-  MQTT); check the board with `free -h` / `lsblk`.
-- `arduino.app_utils` only exists on the board — local import warnings are
-  expected; `main.py` guards the import so it still runs off-board for testing.
+- `arduino.app_utils` / the `arduino:llm` brick only exist on the board; `main.py` guards those
+  imports so it still runs off-board for linting/tests. Don't `pip install` them.
+- Model weights (~GB) and bench outputs are git-ignored; the app installs models on the board.

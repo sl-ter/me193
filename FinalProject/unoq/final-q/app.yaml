@@ -1,0 +1,6 @@
+name: final-q
+description: "ME193 final: a small LLM on the UNO Q takes MQTT commands, runs them as skills, replies over MQTT"
+ports: []
+bricks:
+  - arduino:llm          # local LLM via llamacpp-runner (board default: Qwen3.5-0.8B)
+icon: 🧠

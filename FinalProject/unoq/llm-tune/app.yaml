@@ -1,0 +1,6 @@
+name: llm-tune
+description: "Latency/accuracy sweep for Qwen3.5-0.8B on the Q: default thinking vs /no_think vs grammar vs reasoning_effort, to tune interpret()."
+ports: []
+bricks:
+  - arduino:llm
+icon: 🎚️

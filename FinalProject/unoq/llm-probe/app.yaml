@@ -1,0 +1,6 @@
+name: llm-probe
+description: "Stage-1 gate: prove a local LLM runs on the UNO Q through the arduino:llm brick (OpenAI API -> llamacpp-runner). Throwaway probe."
+ports: []
+bricks:
+  - arduino:llm
+icon: 🧪

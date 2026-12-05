@@ -1,0 +1,8 @@
+# LLM weights are large one-time downloads from Hugging Face, never committed.
+models/
+*.gguf
+
+# bench outputs + python caches
+llm_bench_results.json
+__pycache__/
+*.pyc

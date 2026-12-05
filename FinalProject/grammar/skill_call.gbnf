@@ -1,0 +1,24 @@
+# GBNF grammar for llama.cpp: constrain the model to emit ONLY a JSON array of
+# skill-calls the dispatcher understands. Used by llm_bench.py (stage 1) and by
+# the on-board interpret() (stage 2+). Keeping the model inside this grammar is
+# what stops it returning prose / garbage outside its domain.
+#
+#   [{"skill":"led_text","args":{"text":"HI"}},
+#    {"skill":"mqtt_say","args":{"topic":"ME193/sam","message":"I am done"}}]
+#
+# args values are strings here (enough for led_text / mqtt_say / status / refuse);
+# widen later if a skill needs numbers.
+
+root        ::= "[" ws call ( ws "," ws call )* ws "]"
+
+call        ::= "{" ws "\"skill\"" ws ":" ws skill ws "," ws "\"args\"" ws ":" ws args ws "}"
+
+skill       ::= "\"led_text\"" | "\"mqtt_say\"" | "\"status\"" | "\"refuse\""
+
+args        ::= "{" ws ( pair ( ws "," ws pair )* ws )? "}"
+pair        ::= string ws ":" ws string
+
+string      ::= "\"" char* "\""
+char        ::= [^"\\] | "\\" ["\\/bfnrt]
+
+ws          ::= [ \t\n]*

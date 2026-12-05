@@ -1,0 +1,6 @@
+name: llm-bench-board
+description: "Stage-1 on-board model comparison: run the skill-call eval through each installed llamacpp model via the arduino:llm brick, plus a GBNF grammar probe."
+ports: []
+bricks:
+  - arduino:llm
+icon: 📊

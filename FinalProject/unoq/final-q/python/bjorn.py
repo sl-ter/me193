@@ -24,6 +24,7 @@ from Bjorn's source; verify live once the Q + Bjorn are both on the hotspot.
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -88,6 +89,47 @@ def credentials() -> str:
         return _get("/list_credentials")
     except (urllib.error.URLError, OSError) as e:
         return f"(could not read credentials: {e})"
+
+
+def cracked(ip: str = "") -> str:
+    """Cracked creds as 'user:pass on ip:port' (optionally filtered by ip).
+    Parses the /list_credentials HTML table (cols: MAC, IP, Host, User, Pass, Port)."""
+    try:
+        html = _get("/list_credentials")
+    except (urllib.error.URLError, OSError):
+        return ""
+    lines = []
+    for tr in re.findall(r"<tr>(.*?)</tr>", html, re.S):
+        cells = [re.sub(r"<[^>]*>", "", c).strip()
+                 for c in re.findall(r"<td>(.*?)</td>", tr, re.S)]
+        if len(cells) >= 6 and cells[3] and cells[4]:
+            if ip and cells[1] != ip:
+                continue
+            lines.append(f"{cells[3]}:{cells[4]} on {cells[1]}:{cells[5]}")
+    return "; ".join(dict.fromkeys(lines))      # dedupe, keep order
+
+
+def _leaf_files(node, acc):
+    if isinstance(node, list):
+        for n in node:
+            _leaf_files(n, acc)
+    elif isinstance(node, dict):
+        if node.get("is_directory"):
+            _leaf_files(node.get("children") or [], acc)
+        elif node.get("name"):
+            acc.append((node["name"], node.get("path", "")))
+
+
+def loot(ip: str = "") -> str:
+    """Names of exfiltrated files via /list_files (optionally filtered by ip in path)."""
+    try:
+        data = json.loads(_get("/list_files"))
+    except (ValueError, json.JSONDecodeError, urllib.error.URLError, OSError):
+        return ""
+    acc = []
+    _leaf_files(data, acc)
+    names = [n for (n, p) in acc if (not ip or ip in p)]
+    return ", ".join(dict.fromkeys(names))
 
 
 # Which open ports are worth calling out (service name per Bjorn's attack reach).

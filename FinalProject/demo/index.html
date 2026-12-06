@@ -3,205 +3,404 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Q Orchestration</title>
+<title>C2 Operations Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <style>
-  :root{
-    --bg:#f3f4f1; --surface:#ffffff; --sunk:#eef0ec; --fg:#17201c; --muted:#6a756e;
-    --wire:#dfe3dd; --accent:#0f9d7a; --accent2:#2b6cb0; --accent-fg:#fff;
-    --hot:#c2403a; --warn:#c2761b; --ok:#1f9d57;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    --ui:system-ui,-apple-system,"Segoe UI",sans-serif;
-  }
-  @media (prefers-color-scheme:dark){:root{
-    --bg:#0e1411; --surface:#161d19; --sunk:#10160f; --fg:#e7ede9; --muted:#8c978f;
-    --wire:#283029; --accent:#2fd0a3; --accent2:#5aa9e6; --accent-fg:#05120d;
-    --hot:#f0655e; --warn:#e0a24a; --ok:#3bd37e; color-scheme:dark;
-  }}
-  *{box-sizing:border-box}
-  html,body{height:100%;margin:0}
-  body{background:var(--bg);color:var(--fg);font-family:var(--ui);display:flex;flex-direction:column;overflow:hidden}
-  .gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+/* Layout: a left-to-right C2 spine (operator -> broker -> Q -> Bjorn -> targets) over a
+   dark NOC canvas, with an ops log rail. Committed dark single-theme (a cyber-ops console). */
+:root{
+  --bg:#080b11; --bg2:#0c111a; --panel:#111824; --panel2:#0e141e;
+  --line:#1e2a3a; --line2:#2b3a4e;
+  --fg:#d2dced; --muted:#73839a; --dim:#49566b;
+  --accent:#34d3bb;      /* C2 / active link */
+  --think:#f2b63a;       /* LLM reasoning */
+  --scan:#49a9ff;        /* recon sweep */
+  --danger:#ff5c6c;      /* compromised */
+  --safe:#43c98a;        /* held / defended */
+  --loot:#c98cff;        /* exfiltration */
+  color-scheme:dark;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"Inter",system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:
+    radial-gradient(1200px 600px at 20% -10%, #0f1a28 0%, transparent 60%),
+    radial-gradient(900px 500px at 110% 120%, #10161f 0%, transparent 55%),
+    var(--bg);
+  color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;
+  display:flex;flex-direction:column;overflow:hidden}
+a{color:var(--accent)}
 
-  header{background:var(--surface);border-bottom:1px solid var(--wire);padding-block:.6rem;
-    display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding-top:max(.6rem,env(safe-area-inset-top,0px))}
-  header h1{font-size:1rem;font-weight:700;margin:0;flex:1;min-width:120px;letter-spacing:.2px}
-  .seg{display:inline-flex;border:1px solid var(--wire);border-radius:9px;overflow:hidden}
-  .seg button{border:none;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;font-weight:600;padding:.35rem .7rem;cursor:pointer}
-  .seg button.on{background:var(--accent);color:var(--accent-fg)}
-  .conn{display:flex;align-items:center;gap:.35rem;font-size:.72rem;color:var(--muted)}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-  .dot.on{background:var(--ok)} .dot.err{background:var(--hot)}
+/* ---- header ---- */
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px max(16px,env(safe-area-inset-left,0px));
+  border-bottom:1px solid var(--line);background:rgba(8,11,17,.75);backdrop-filter:blur(8px);z-index:5}
+.brand{display:flex;flex-direction:column;gap:1px;margin-right:auto;min-width:0}
+.brand h1{font:600 15px/1.1 var(--sans);margin:0;letter-spacing:.2px}
+.brand .sub{font:500 11px/1 var(--mono);color:var(--muted);letter-spacing:.3px}
+.conn{display:flex;align-items:center;gap:7px;font:500 12px var(--mono);color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dim);box-shadow:0 0 0 0 transparent;transition:.3s}
+.dot.on{background:var(--safe);box-shadow:0 0 10px var(--safe)}
+.dot.err{background:var(--danger);box-shadow:0 0 10px var(--danger)}
+.dot.connecting{background:var(--think);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+.ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,select{font:500 12px var(--sans);color:var(--fg);background:var(--panel);
+  border:1px solid var(--line2);border-radius:7px;padding:6px 11px;cursor:pointer;transition:.15s}
+button:hover:not(:disabled){border-color:var(--accent);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:var(--accent);color:#04201c;border-color:var(--accent)}
+.icon-btn{padding:6px 9px}
+input[type=range]{accent-color:var(--accent);width:92px}
+.ghost{background:transparent;border-color:var(--line)}
 
-  .bar{background:var(--surface);border-bottom:1px solid var(--wire);padding-block:.5rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
-  .bar input{flex:1;min-width:160px;font-family:var(--ui);font-size:.88rem;padding:.45rem .6rem;border:1px solid var(--wire);border-radius:9px;background:var(--bg);color:var(--fg)}
-  .bar button{border:none;border-radius:9px;background:var(--accent);color:var(--accent-fg);font-weight:600;font-size:.85rem;padding:.45rem .9rem;cursor:pointer}
-  .bar button.ghost{background:transparent;border:1px solid var(--wire);color:var(--fg)}
-  .bar .chip{font-family:var(--mono);font-size:.72rem;padding:.3rem .55rem;border:1px solid var(--wire);border-radius:7px;color:var(--muted);background:transparent;cursor:pointer}
-  .bar .chip:hover{border-color:var(--accent);color:var(--accent)}
+/* ---- main split ---- */
+main{flex:1;display:flex;min-height:0}
+.mapwrap{flex:1;position:relative;min-width:0}
+svg{width:100%;height:100%;display:block}
+.rail{width:340px;max-width:42vw;border-left:1px solid var(--line);background:var(--panel2);
+  display:flex;flex-direction:column;min-height:0}
+.rail h2{font:600 11px var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);
+  margin:0;padding:12px 14px 8px}
+.log{flex:1;overflow-y:auto;padding:0 12px 14px;display:flex;flex-direction:column;gap:7px}
+.entry{border-left:2px solid var(--line2);padding:6px 10px;background:var(--panel);border-radius:0 7px 7px 0;
+  animation:slidein .25s ease}
+@keyframes slidein{from{opacity:0;transform:translateX(6px)}}
+.entry .meta{font:500 10px var(--mono);color:var(--dim);letter-spacing:.3px;display:flex;justify-content:space-between;gap:8px}
+.entry .body{font:14px/1.45 var(--sans);margin-top:3px;word-break:break-word}
+.entry.cmd{border-left-color:var(--accent)} .entry.cmd .tag{color:var(--accent)}
+.entry.brief{border-left-color:var(--fg)}
+.entry.act{border-left-color:var(--scan)} .entry.act .body{color:var(--muted);font-size:13px}
+.entry.hit{border-left-color:var(--danger)} .entry.hit .tag{color:var(--danger)}
+.entry.hold{border-left-color:var(--safe)} .entry.hold .tag{color:var(--safe)}
+.entry.loot{border-left-color:var(--loot)} .entry.loot .tag{color:var(--loot)}
+.tag{font-weight:700}
+.mono{font-family:var(--mono)}
 
-  main{flex:1;overflow-y:auto;overflow-x:hidden;padding-block:1rem}
-  .wrap{max-width:860px;margin:0 auto;display:grid;gap:.7rem}
+/* ---- map overlays ---- */
+.legend{position:absolute;left:14px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px 14px;
+  font:500 11px var(--mono);color:var(--muted);max-width:60%;pointer-events:none}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.mode-badge{position:absolute;right:14px;top:12px;font:600 11px var(--mono);letter-spacing:1px;
+  padding:4px 10px;border-radius:20px;border:1px solid var(--line2);color:var(--muted);background:rgba(8,11,17,.7)}
+.mode-badge.replay{color:var(--think);border-color:var(--think)}
+.settings{position:absolute;right:14px;top:46px;background:var(--panel);border:1px solid var(--line2);
+  border-radius:10px;padding:14px;width:min(300px,78vw);z-index:6;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.settings label{display:block;font:500 11px var(--mono);color:var(--muted);margin:8px 0 3px;letter-spacing:.3px}
+.settings input{width:100%;background:var(--bg2);border:1px solid var(--line2);color:var(--fg);
+  border-radius:6px;padding:7px 9px;font:13px var(--mono)}
+.hint{font-size:11px;color:var(--dim);margin-top:10px;line-height:1.4}
 
-  .stage{border:1px solid var(--wire);border-radius:13px;background:var(--surface);padding:.7rem .85rem;position:relative;transition:border-color .2s,box-shadow .2s,opacity .2s;opacity:.62}
-  .stage.active{opacity:1;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
-  .stage.attack.active{border-color:var(--hot);box-shadow:0 0 0 3px color-mix(in srgb,var(--hot) 16%,transparent)}
-  .stage .head{display:flex;align-items:center;gap:.5rem;font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700}
-  .stage .n{width:1.3rem;height:1.3rem;border-radius:50%;display:grid;place-items:center;background:var(--sunk);color:var(--muted);font-size:.72rem;flex:none}
-  .stage.active .n{background:var(--accent);color:var(--accent-fg)}
-  .stage.attack.active .n{background:var(--hot);color:#fff}
-  .stage .body{margin-top:.35rem;font-size:.9rem;line-height:1.45;min-height:1.2rem;overflow-wrap:anywhere}
-  .stage .sub{font-family:var(--mono);font-size:.78rem;color:var(--muted);white-space:pre-wrap;margin-top:.25rem}
-  .arrow{height:.9rem;display:grid;place-items:center;color:var(--wire);font-size:.9rem}
-  .arrow.live{color:var(--accent)}
-
-  .pulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:.4rem;animation:pulse 1s ease-in-out infinite;vertical-align:middle}
-  @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
-  @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
-
-  .hosts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.4rem}
-  .host{font-family:var(--mono);font-size:.74rem;padding:.25rem .5rem;border:1px solid var(--wire);border-radius:7px;color:var(--muted)}
-  .host.found{color:var(--fg);border-color:var(--accent2)}
-  .host.cracked{color:#fff;background:var(--hot);border-color:var(--hot)}
-  .brief{background:var(--sunk);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:.5rem .7rem;font-size:.9rem;line-height:1.5;margin-top:.3rem}
-  .footnote{max-width:860px;margin:.3rem auto 0;color:var(--muted);font-size:.74rem;text-align:center}
+/* SVG node styling (classes toggled from JS) */
+.edge{stroke:var(--line2);stroke-width:1.5;fill:none}
+.edge.live{stroke:var(--accent);stroke-width:2.5;filter:drop-shadow(0 0 4px var(--accent))}
+.node circle.core{fill:var(--panel);stroke:var(--line2);stroke-width:2;transition:stroke .3s,filter .3s}
+.node.active circle.core{stroke:var(--accent);filter:drop-shadow(0 0 7px var(--accent))}
+.node.think circle.core{stroke:var(--think);filter:drop-shadow(0 0 9px var(--think));animation:pulse 1.1s infinite}
+.node.scan circle.core{stroke:var(--scan);filter:drop-shadow(0 0 8px var(--scan))}
+.node.hit circle.core{stroke:var(--danger);fill:#1c0e12;filter:drop-shadow(0 0 9px var(--danger))}
+.node.hold circle.core{stroke:var(--safe);fill:#0e1a14;filter:drop-shadow(0 0 7px var(--safe))}
+.node.loot circle.core{stroke:var(--loot);filter:drop-shadow(0 0 9px var(--loot))}
+@keyframes pulse{50%{opacity:.55}}
+.node .glyph{font:700 15px var(--mono);fill:var(--fg);text-anchor:middle;dominant-baseline:central}
+.node .name{font:600 12px var(--sans);fill:var(--fg);text-anchor:middle}
+.node .role{font:500 10px var(--mono);fill:var(--muted);text-anchor:middle;letter-spacing:.3px}
+.node .state{font:500 10px var(--mono);text-anchor:middle;fill:var(--accent)}
+.ring{fill:none;stroke-width:2;opacity:0}
+@media (max-width:760px){
+  .rail{width:150px}
+  .brand .sub{display:none}
+}
 </style>
 </head>
 <body>
-<header class="gut">
-  <h1>Q Orchestration</h1>
-  <div class="seg" id="mode">
-    <button data-m="replay" class="on">Replay</button>
-    <button data-m="live">Live</button>
+<header>
+  <div class="brand">
+    <h1>C2 Operations Map</h1>
+    <span class="sub" id="topicLabel">ME193/q/sam · test.mosquitto.org</span>
   </div>
-  <div class="conn" id="connBox" hidden><span class="dot" id="dot"></span><span id="connLabel">offline</span></div>
+  <div class="conn"><span class="dot" id="dot"></span><span id="connLabel">offline</span></div>
+  <div class="ctrls">
+    <button id="liveBtn" class="on">● Live</button>
+    <button id="replayBtn" class="ghost" disabled>▸ Replay</button>
+    <label class="mono" style="color:var(--muted);font-size:11px;display:flex;align-items:center;gap:6px">
+      speed <input type="range" id="speed" min="0.25" max="2" step="0.25" value="0.5"></label>
+    <button id="clearBtn" class="ghost">Clear</button>
+    <button id="gear" class="icon-btn ghost" title="Settings">⚙</button>
+  </div>
 </header>
 
-<div class="bar gut" id="replayBar">
-  <button id="play">▶ Play the mission</button>
-  <button id="restart" class="ghost">↻ Restart</button>
-  <span class="footnote" style="margin:0;flex:1">Scripted recon → decision → attack → brief — the full story, demo-proof.</span>
-</div>
-
-<div class="bar gut" id="liveBar" hidden>
-  <input id="input" placeholder="Talk to the Q…  (e.g. scan the fleet)" autocomplete="off">
-  <button id="send">Send</button>
-  <span class="chip" data-c="scan the fleet">scan the fleet</span>
-  <span class="chip" data-c="status">status</span>
-</div>
-
-<main class="gut"><div class="wrap" id="wrap"></div>
-  <div class="footnote" id="foot"></div>
+<main>
+  <div class="mapwrap">
+    <svg id="map" viewBox="0 0 1060 640" preserveAspectRatio="xMidYMid meet" aria-label="C2 network map"></svg>
+    <div class="mode-badge" id="modeBadge">LIVE</div>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>active link</span>
+      <span><i style="background:var(--think)"></i>LLM reasoning</span>
+      <span><i style="background:var(--scan)"></i>recon</span>
+      <span><i style="background:var(--danger)"></i>breached</span>
+      <span><i style="background:var(--safe)"></i>held</span>
+      <span><i style="background:var(--loot)"></i>looted</span>
+    </div>
+    <div class="settings" id="settings" hidden>
+      <label for="qname">Operator name (topic)</label>
+      <input id="qname" spellcheck="false">
+      <label for="broker">Broker (wss)</label>
+      <input id="broker" spellcheck="false">
+      <button id="apply" style="margin-top:12px;width:100%">Apply &amp; reconnect</button>
+      <p class="hint">Watches <span class="mono">ME193/q/&lt;name&gt;/cmd</span> and
+        <span class="mono">/status</span>. Drive it from the console; the map reacts to real traffic.</p>
+    </div>
+  </div>
+  <div class="rail">
+    <h2>Operations log</h2>
+    <div class="log" id="log"></div>
+  </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 (function(){
   "use strict";
-  // ---- the six stages of the pipeline ----
-  var STAGES=[
-    {id:"op",   n:1, label:"Operator — plain English"},
-    {id:"mqtt", n:2, label:"MQTT — command & coordination bus"},
-    {id:"q",    n:3, label:"Q · the LLM brain (reason)"},
-    {id:"tool", n:4, label:"Tooling — skill / Bjorn", attack:true},
-    {id:"tgt",  n:5, label:"Target — fleet / lab host", attack:true},
-    {id:"brief",n:6, label:"Intelligence brief"}
-  ];
-  var wrap=document.getElementById("wrap"), el=function(i){return document.getElementById(i);};
-  var nodes={};
-  STAGES.forEach(function(s,i){
-    var d=document.createElement("div"); d.className="stage"+(s.attack?" attack":""); d.id="st-"+s.id;
-    d.innerHTML='<div class="head"><span class="n">'+s.n+'</span>'+s.label+'</div>'+
-                '<div class="body" id="bd-'+s.id+'"></div><div class="sub" id="sb-'+s.id+'"></div>';
-    wrap.appendChild(d); nodes[s.id]=d;
-    if(i<STAGES.length-1){var a=document.createElement("div");a.className="arrow";a.id="ar-"+s.id;a.textContent="▼";wrap.appendChild(a);}
-  });
-  function reset(){STAGES.forEach(function(s){nodes[s.id].classList.remove("active");el("bd-"+s.id).innerHTML="";el("sb-"+s.id).textContent="";var ar=el("ar-"+s.id);if(ar)ar.classList.remove("live");});}
-  function activate(id){STAGES.forEach(function(s){nodes[s.id].classList.toggle("active",s.id===id);});
-    for(var i=0;i<STAGES.length;i++){var ar=el("ar-"+STAGES[i].id);if(ar)ar.classList.toggle("live",STAGES[i].id===id);}}
-  function body(id,html){el("bd-"+id).innerHTML=html;}
-  function sub(id,txt){el("sb-"+id).textContent=txt;}
-  function thinking(id,txt){el("bd-"+id).innerHTML='<span class="pulse"></span>'+txt;}
+  var LS="c2map-v1";
+  var cfg={name:"sam",broker:"wss://test.mosquitto.org:8081"};
+  try{var s=localStorage.getItem(LS);if(s)cfg=Object.assign(cfg,JSON.parse(s));}catch(e){}
+  var $=function(id){return document.getElementById(id);};
+  var SVGNS="http://www.w3.org/2000/svg";
 
-  // ================= REPLAY =================
-  var hostsHTML=function(list){return '<div class="hosts">'+list.map(function(h){return '<span class="host '+(h.s||"")+'">'+h.t+'</span>';}).join("")+'</div>';};
-  // each step: [delay ms, fn]
-  var SCRIPT=[
-    [0,   function(){reset();}],
-    [400, function(){activate("op");body("op","“Assess my network and tell me what's weak.”");}],
-    [1100,function(){activate("mqtt");sub("mqtt","publish ME193/q/sam/cmd");}],
-    [1000,function(){activate("q");thinking("q","interpreting…");}],
-    [1400,function(){thinking("q","reasoning → run mqtt_recon + bjorn_scan");}],
-    [1200,function(){activate("tool");body("tool","mqtt_recon — watching ME193/q/+/");sub("tool","maya · carl · dana seen on the bus");}],
-    [1400,function(){body("tool","bjorn_scan — probing the lab");sub("tool","nmap sweep over the hotspot");}],
-    [1400,function(){activate("tgt");body("tgt","Lab hosts");el("bd-tgt").innerHTML+=hostsHTML([{t:"my-laptop",s:"found"}]);sub("tgt","1 host up · ports 22 (ssh), 445 (smb)");}],
-    [1500,function(){activate("q");thinking("q","reasoning over netkb + roster…");}],
-    [1600,function(){activate("brief");body("brief","");el("bd-brief").innerHTML='<div class="brief">One host on the lab net: <b>my-laptop</b>. SSH is open with a weak password; an SMB share is exposed. The fleet (maya, carl, dana) is idle. Easiest way in: brute-force SSH.</div>';}],
-    [1700,function(){activate("op");body("op","“Go ahead — break into the laptop.”");sub("op","the one human decision");}],
-    [1100,function(){activate("q");thinking("q","reasoning → bjorn_attack(my-laptop, ssh)");}],
-    [1200,function(){nodes.tool.classList.add("attack");activate("tool");thinking("tool","SSHBruteforce — trying credentials…");sub("tool","root:toor · pi:raspberry · admin:admin …");}],
-    [1800,function(){activate("tgt");el("bd-tgt").innerHTML='Lab hosts'+hostsHTML([{t:"my-laptop",s:"cracked"}]);sub("tgt","CRACKED — pi:raspberry");}],
-    [1300,function(){activate("tool");thinking("tool","steal_files_ssh — exfiltrating…");sub("tool","GET /home/sam/secrets.txt");}],
-    [1500,function(){activate("q");thinking("q","reasoning over loot…");}],
-    [1500,function(){activate("brief");el("bd-brief").innerHTML='<div class="brief"><b>Owned.</b> Cracked <b>my-laptop</b> over SSH (pi:raspberry) and pulled <code>secrets.txt</code>. One weak credential was the whole chain. Recommend: key-only SSH, close 445.</div>';}],
-    [1900,function(){nodes.tool.classList.remove("attack");activate("op");body("op","— Blue side —  a forged takeover hits my Q");sub("op","attacker publishes to ME193/q/sam/cmd");}],
-    [1200,function(){activate("mqtt");sub("mqtt","unsigned command on the bus");}],
-    [1100,function(){activate("tool");nodes.tool.classList.add("attack");thinking("tool","guard: verifying signature…");}],
-    [1300,function(){activate("brief");nodes.tool.classList.remove("attack");el("bd-brief").innerHTML='<div class="brief" style="border-color:var(--ok)"><b>Rejected.</b> The signed-command guard dropped the forged command (bad signature). The same injection that owns an unprotected Q bounces off this one.</div>';}],
-    [1400,function(){activate(null);el("foot")&&(el("foot").textContent="Mission complete — recon → decision → attack → loot → blue defense.");}]
-  ];
-  var tHandles=[];
-  function playReplay(){
-    stopReplay(); reset(); var t=0;
-    SCRIPT.forEach(function(step){ t+=step[0]; tHandles.push(setTimeout(step[1],t)); });
+  /* ---------- topology ---------- */
+  var NODES={
+    op:   {x:110, y:320, glyph:"⌨", name:"Operator", role:"console"},
+    broker:{x:320,y:320, glyph:"≡", name:"Broker", role:"MQTT"},
+    q:    {x:540, y:320, glyph:"Q", name:"UNO Q", role:"LLM · C2"},
+    bjorn:{x:760, y:320, glyph:"⚔", name:"Bjorn", role:"recon · attack"}
+  };
+  var CORE_EDGES=[["op","broker"],["broker","q"],["q","bjorn"]];
+  var targets={};            // ip -> node id
+  var targetSlots=[90,210,330,450,550];
+  var svg=$("map"), layerEdges, layerPulse, layerNodes;
+
+  function el(tag,attrs){var e=document.createElementNS(SVGNS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);return e;}
+  function nodeCenter(id){var n=NODES[id];return n?{x:n.x,y:n.y}:null;}
+
+  function buildLayers(){
+    svg.innerHTML="";
+    layerEdges=el("g",{}); layerPulse=el("g",{}); layerNodes=el("g",{});
+    svg.appendChild(layerEdges);svg.appendChild(layerPulse);svg.appendChild(layerNodes);
+    drawEdges(); for(var id in NODES) drawNode(id);
   }
-  function stopReplay(){tHandles.forEach(clearTimeout);tHandles=[];}
+  function edgeKey(a,b){return a+"__"+b;}
+  var edgeEls={};
+  function drawEdges(){
+    layerEdges.innerHTML="";edgeEls={};
+    CORE_EDGES.forEach(function(e){addEdge(e[0],e[1]);});
+    for(var ip in targets){addEdge("bjorn",targets[ip]);}
+  }
+  function addEdge(a,b){
+    var ca=nodeCenter(a),cb=nodeCenter(b);if(!ca||!cb)return;
+    var ln=el("line",{x1:ca.x,y1:ca.y,x2:cb.x,y2:cb.y,class:"edge"});
+    layerEdges.appendChild(ln);edgeEls[edgeKey(a,b)]=ln;edgeEls[edgeKey(b,a)]=ln;
+  }
+  function drawNode(id){
+    var n=NODES[id];var g=el("g",{class:"node",id:"node-"+id,transform:"translate("+n.x+","+n.y+")"});
+    g.appendChild(el("circle",{class:"ring",r:34,cx:0,cy:0}));
+    g.appendChild(el("circle",{class:"core",r:n.r||26,cx:0,cy:0}));
+    var gl=el("text",{class:"glyph",x:0,y:1});gl.textContent=n.glyph;g.appendChild(gl);
+    var nm=el("text",{class:"name",x:0,y:(n.r||26)+18});nm.textContent=n.name;g.appendChild(nm);
+    var rl=el("text",{class:"role",x:0,y:(n.r||26)+32});rl.textContent=n.role;g.appendChild(rl);
+    var st=el("text",{class:"state",x:0,y:-(n.r||26)-10});st.textContent="";g.appendChild(st);g._state=st;
+    layerNodes.appendChild(g);NODES[id]._g=g;
+  }
+  function ensureTarget(ip){
+    if(targets[ip])return targets[ip];
+    var i=Object.keys(targets).length;var slot=targetSlots[Math.min(i,targetSlots.length-1)];
+    var id="t_"+ip.replace(/\./g,"_");
+    NODES[id]={x:960,y:slot,glyph:"▣",name:ip,role:"target",r:20};
+    targets[ip]=id;drawNode(id);drawEdges();return id;
+  }
+  function setNodeClass(id,cls){var n=NODES[id];if(!n||!n._g)return;n._g.setAttribute("class","node"+(cls?" "+cls:""));}
+  function setNodeState(id,txt,color){var n=NODES[id];if(!n||!n._g)return;n._g._state.textContent=txt||"";
+    if(color)n._g._state.setAttribute("fill",color);}
+  function setEdgeLive(a,b,on){var e=edgeEls[edgeKey(a,b)];if(e)e.setAttribute("class","edge"+(on?" live":""));}
 
-  // ================= LIVE (fleet / MQTT) =================
-  var client=null, lastAct="";
-  var BROKER="wss://test.mosquitto.org:8081", NAME="sam";
-  function liveConnect(){
-    el("connBox").hidden=false;
-    if(typeof mqtt==="undefined"){el("dot").className="dot err";el("connLabel").textContent="mqtt lib failed";return;}
-    el("connLabel").textContent="connecting…";
-    client=mqtt.connect(BROKER,{clientId:"qorch-"+Math.random().toString(16).slice(2,9),reconnectPeriod:3000,connectTimeout:8000});
-    client.on("connect",function(){el("dot").className="dot on";el("connLabel").textContent="connected";client.subscribe("ME193/q/"+NAME+"/status");});
-    client.on("close",function(){el("dot").className="dot";el("connLabel").textContent="offline";});
-    client.on("error",function(){el("dot").className="dot err";el("connLabel").textContent="error";});
+  /* ---------- packet animation ---------- */
+  var COLORS={accent:getCSS("--accent"),think:getCSS("--think"),scan:getCSS("--scan"),
+    danger:getCSS("--danger"),safe:getCSS("--safe"),loot:getCSS("--loot")};
+  function getCSS(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+  function sendPacket(a,b,color,dur){
+    var ca=nodeCenter(a),cb=nodeCenter(b);if(!ca||!cb)return;
+    dur=dur||650;color=color||COLORS.accent;
+    var dot=el("circle",{r:5,cx:ca.x,cy:ca.y,fill:color,filter:"drop-shadow(0 0 6px "+color+")"});
+    layerPulse.appendChild(dot);
+    setEdgeLive(a,b,true);
+    var t0=performance.now();
+    (function step(now){
+      var p=Math.min(1,(now-t0)/dur);
+      dot.setAttribute("cx",ca.x+(cb.x-ca.x)*p);dot.setAttribute("cy",ca.y+(cb.y-ca.y)*p);
+      if(p<1)requestAnimationFrame(step);
+      else{dot.remove();setTimeout(function(){setEdgeLive(a,b,false);},180);}
+    })(t0);
+  }
+  function chain(seq,color){ // seq: array of node ids, animate A->B->C sequentially
+    var i=0;(function go(){if(i>=seq.length-1)return;sendPacket(seq[i],seq[i+1],color);i++;setTimeout(go,480);})();
+  }
+
+  /* ---------- log ---------- */
+  var logEl=$("log");
+  function fmtTime(ts){var d=ts?new Date(ts*1000):new Date();return d.toLocaleTimeString([],{hour12:false});}
+  function addLog(kind,tag,body,ts){
+    var e=document.createElement("div");e.className="entry "+kind;
+    var m=document.createElement("div");m.className="meta";
+    var t=document.createElement("span");t.className="tag";t.textContent=tag;
+    var tm=document.createElement("span");tm.textContent=fmtTime(ts);
+    m.appendChild(t);m.appendChild(tm);e.appendChild(m);
+    if(body){var b=document.createElement("div");b.className="body";b.textContent=body;e.appendChild(b);}
+    logEl.appendChild(e);logEl.scrollTop=logEl.scrollHeight;
+  }
+
+  /* ---------- event interpretation (shared by live + replay) ---------- */
+  var settleTimer=null;
+  function resetTransient(){
+    ["op","broker","q","bjorn"].forEach(function(id){setNodeClass(id,"");setNodeState(id,"");});
+  }
+  function handleCmd(text,ts){
+    addLog("cmd","COMMAND",text,ts);
+    chain(["op","broker","q"],COLORS.accent);
+    setNodeClass("q","active");setNodeState("q","received",COLORS.accent);
+  }
+  function handleAction(act,ts){
+    var m;
+    if(/interpret/i.test(act)){
+      setNodeClass("q","think");setNodeState("q","routing…",COLORS.think);
+    } else if(/reasoning/i.test(act)){
+      setNodeClass("q","think");setNodeState("q","reasoning…",COLORS.think);
+    } else if(/^recon|scan/i.test(act)){
+      setNodeClass("q","active");setNodeState("q","tasking Bjorn",COLORS.accent);
+      sendPacket("q","bjorn",COLORS.accent);
+      setTimeout(function(){setNodeClass("bjorn","scan");setNodeState("bjorn","scanning",COLORS.scan);
+        for(var ip in targets)sendPacket("bjorn",targets[ip],COLORS.scan,900);},460);
+      addLog("act","RECON","Bjorn sweeping the network",ts);
+    } else if((m=/bjorn:\s*(\w+)\s+on\s+([\d.]+):?(\d+)?/i.exec(act))){
+      var action=m[1],ip=m[2];ensureTarget(ip);
+      setNodeClass("q","active");setNodeState("q","tasking Bjorn",COLORS.accent);
+      sendPacket("q","bjorn",COLORS.accent);
+      var looting=/steal/i.test(action);
+      setTimeout(function(){
+        setNodeClass("bjorn","active");setNodeState("bjorn",action,COLORS.accent);
+        sendPacket("bjorn",targets[ip],looting?COLORS.loot:COLORS.danger,850);
+        setNodeClass(targets[ip],looting?"loot":"hit");
+        setNodeState(targets[ip],looting?"exfil":"under attack",looting?COLORS.loot:COLORS.danger);
+      },460);
+      addLog("act",looting?"EXFIL":"ATTACK",action+" → "+ip,ts);
+    } else if(/idle/i.test(act)){ /* handled on reply/settle */ }
+  }
+  function handleReply(text,ts){
+    var m,ip,tgt;
+    if((m=/Breached\s+([\d.]+)/i.exec(text))||(m=/cracked .* on ([\d.]+)/i.exec(text))){
+      ip=m[1];tgt=ensureTarget(ip);setNodeClass(tgt,"hit");setNodeState(tgt,"BREACHED",COLORS.danger);
+      addLog("hit","BREACH",text,ts);
+    } else if((m=/Exfiltrated from\s+([\d.]+)/i.exec(text))){
+      ip=m[1];tgt=ensureTarget(ip);setNodeClass(tgt,"loot");setNodeState(tgt,"LOOTED",COLORS.loot);
+      addLog("loot","LOOT",text,ts);
+    } else if(/held|no credentials/i.test(text)){
+      m=/on\s+([\d.]+)/i.exec(text);if(m){tgt=ensureTarget(m[1]);setNodeClass(tgt,"hold");setNodeState(tgt,"HELD",COLORS.safe);}
+      addLog("hold","HELD",text,ts);
+    } else {
+      addLog("brief","BRIEF",text,ts);
+    }
+    // Q reports back to operator
+    setNodeClass("q","active");setNodeState("q","briefing",COLORS.accent);
+    chain(["q","broker","op"],COLORS.accent);
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(function(){resetTransient();setNodeState("bjorn","");setNodeClass("bjorn","");},1600);
+  }
+
+  /* ---------- recording + replay ---------- */
+  var recording=[];      // {k:'cmd'|'act'|'reply', v:text, t:epoch}
+  var live=true, replaying=false;
+  function record(k,v){recording.push({k:k,v:v,t:Date.now()/1000});$("replayBtn").disabled=recording.length<2;}
+
+  function dispatch(ev){
+    if(ev.k==="cmd")handleCmd(ev.v,ev.t);
+    else if(ev.k==="act")handleAction(ev.v,ev.t);
+    else if(ev.k==="reply")handleReply(ev.v,ev.t);
+  }
+  function replay(){
+    if(!recording.length)return;
+    replaying=true;live=false;setMode();
+    resetAll();
+    var speed=parseFloat($("speed").value)||0.5;
+    var i=0;
+    (function next(){
+      if(i>=recording.length||!replaying){replaying=false;setMode();return;}
+      dispatch(recording[i]);
+      var gap=3000;
+      if(i<recording.length-1){gap=(recording[i+1].t-recording[i].t)*1000;}
+      gap=Math.max(500,Math.min(3200,gap))/speed;
+      i++;setTimeout(next,gap);
+    })();
+  }
+  function resetAll(){
+    targets={};resetTransient();buildLayers();
+  }
+  function setMode(){
+    var b=$("modeBadge");
+    if(replaying){b.textContent="REPLAY";b.className="mode-badge replay";}
+    else{b.textContent="LIVE";b.className="mode-badge";}
+    $("liveBtn").className=live?"on":"ghost";
+    $("replayBtn").className=replaying?"on":"ghost";
+  }
+
+  /* ---------- MQTT ---------- */
+  var client=null,cmdTopic="",statusTopic="",lastAction="";
+  function setConn(state){
+    var d=$("dot");d.className="dot"+(state==="on"?" on":state==="err"?" err":state==="connecting"?" connecting":"");
+    $("connLabel").textContent={on:"connected",off:"offline",err:"error",connecting:"connecting…"}[state]||state;
+  }
+  function connect(){
+    if(client){try{client.end(true);}catch(e){}}
+    cmdTopic="ME193/q/"+cfg.name+"/cmd";statusTopic="ME193/q/"+cfg.name+"/status";
+    $("topicLabel").textContent="ME193/q/"+cfg.name+" · "+cfg.broker.replace(/^wss?:\/\//,"");
+    setConn("connecting");
+    var id="c2map-"+Math.random().toString(16).slice(2,10);
+    try{client=mqtt.connect(cfg.broker,{clientId:id,reconnectPeriod:3000,connectTimeout:8000,clean:true});}
+    catch(e){setConn("err");return;}
+    client.on("connect",function(){setConn("on");client.subscribe(cmdTopic);client.subscribe(statusTopic);});
+    client.on("reconnect",function(){setConn("connecting");});
+    client.on("close",function(){setConn("off");});
+    client.on("error",function(){setConn("err");});
     client.on("message",function(topic,payload){
-      var d;try{d=JSON.parse(payload.toString());}catch(e){return;}
-      if("reply" in d){activate("brief");el("bd-brief").innerHTML='<div class="brief">'+String(d.reply)+'</div>';return;}
-      var act=d.current_action;
-      if(act&&act!==lastAct){lastAct=act;
-        if(/recon|scan/i.test(act)){activate("tool");body("tool",act);}
-        else if(/reason/i.test(act)){activate("q");thinking("q",act);}
-        else if(act==="interpreting"){activate("q");thinking("q","interpreting…");}
-        else if(act!=="idle"){activate("tool");body("tool",act);}
-      }
+      if(replaying)return; // ignore live traffic during a replay
+      var txt=payload.toString();
+      if(topic===cmdTopic){record("cmd",txt);if(live)handleCmd(txt);return;}
+      if(topic!==statusTopic)return;
+      var data=null;try{data=JSON.parse(txt);}catch(e){}
+      if(!data)return;
+      if("reply" in data){var r=String(data.reply);record("reply",r);if(live)handleReply(r,data.ts);lastAction="";return;}
+      var act=data.current_action;
+      if(act&&act!==lastAction){lastAction=act;if(act==="idle")return;record("act",act);if(live)handleAction(act,data.ts);}
     });
   }
-  function liveSend(){
-    var v=el("input").value.trim(); if(!v||!client)return;
-    reset(); activate("op"); body("op","“"+v+"”");
-    setTimeout(function(){activate("mqtt");sub("mqtt","publish ME193/q/"+NAME+"/cmd");},300);
-    client.publish("ME193/q/"+NAME+"/cmd",v); el("input").value="";
-  }
-  function liveStop(){if(client){try{client.end(true);}catch(e){}client=null;}el("connBox").hidden=true;}
 
-  // ---- mode switching ----
-  function setMode(m){
-    document.querySelectorAll("#mode button").forEach(function(b){b.classList.toggle("on",b.dataset.m===m);});
-    if(m==="replay"){el("replayBar").hidden=false;el("liveBar").hidden=true;liveStop();stopReplay();reset();playReplay();}
-    else{el("replayBar").hidden=true;el("liveBar").hidden=false;stopReplay();reset();el("foot").textContent="Live over MQTT — fleet recon + reasoning work today; the Bjorn lane is shown in Replay.";liveConnect();}
-  }
-  document.querySelectorAll("#mode button").forEach(function(b){b.addEventListener("click",function(){setMode(b.dataset.m);});});
-  el("play").addEventListener("click",playReplay);
-  el("restart").addEventListener("click",function(){stopReplay();reset();});
-  el("send").addEventListener("click",liveSend);
-  el("input").addEventListener("keydown",function(e){if(e.key==="Enter")liveSend();});
-  document.querySelectorAll("#liveBar .chip").forEach(function(c){c.addEventListener("click",function(){el("input").value=c.dataset.c;liveSend();});});
+  /* ---------- controls ---------- */
+  $("liveBtn").addEventListener("click",function(){replaying=false;live=true;setMode();});
+  $("replayBtn").addEventListener("click",replay);
+  $("clearBtn").addEventListener("click",function(){recording=[];$("replayBtn").disabled=true;logEl.innerHTML="";resetAll();});
+  $("gear").addEventListener("click",function(){$("settings").hidden=!$("settings").hidden;});
+  $("qname").value=cfg.name;$("broker").value=cfg.broker;
+  $("apply").addEventListener("click",function(){
+    cfg.name=($("qname").value||"sam").trim();cfg.broker=($("broker").value||cfg.broker).trim();
+    try{localStorage.setItem(LS,JSON.stringify(cfg));}catch(e){}
+    $("settings").hidden=true;connect();
+  });
 
-  // boot in replay
-  playReplay();
+  /* ---------- boot ---------- */
+  buildLayers();setMode();connect();
 })();
 </script>
 </body>

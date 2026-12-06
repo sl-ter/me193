@@ -102,8 +102,8 @@
 <script>
 (function(){
   "use strict";
-  var LS="unoq-console-v1";
-  var cfg={name:"sam",broker:"wss://test.mosquitto.org:8081"};
+  var LS="unoq-console-v2";
+  var cfg={name:"sam",broker:"wss://broker.emqx.io:8084/mqtt"};
   try{var s=localStorage.getItem(LS);if(s)cfg=Object.assign(cfg,JSON.parse(s));}catch(e){}
   var el=function(id){return document.getElementById(id);};
   var logEl=el("log"),dot=el("dot"),connLabel=el("connLabel"),topicLabel=el("topicLabel");

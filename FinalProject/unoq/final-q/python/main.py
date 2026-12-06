@@ -61,7 +61,7 @@ except ImportError:  # older images: 104 row-major brightness bytes, 0-7
 
 # --- identity / topics -----------------------------------------------------
 NAME = os.environ.get("Q_NAME", "sam")          # ME193/q/<name>/...
-MQTT_BROKER = os.environ.get("Q_BROKER", "test.mosquitto.org")
+MQTT_BROKER = os.environ.get("Q_BROKER", "broker.emqx.io")   # more reliable than test.mosquitto.org
 MQTT_PORT = int(os.environ.get("Q_PORT", "1883"))
 CMD_TOPIC = f"ME193/q/{NAME}/cmd"
 STATUS_TOPIC = f"ME193/q/{NAME}/status"

@@ -162,8 +162,8 @@ svg{width:100%;height:100%;display:block}
 <script>
 (function(){
   "use strict";
-  var LS="c2map-v2";
-  var cfg={name:"sam",broker:"wss://test.mosquitto.org:8081"};
+  var LS="c2map-v3";
+  var cfg={name:"sam",broker:"wss://broker.emqx.io:8084/mqtt"};
   try{var s=localStorage.getItem(LS);if(s)cfg=Object.assign(cfg,JSON.parse(s));}catch(e){}
   var $=function(id){return document.getElementById(id);};
   var SVGNS="http://www.w3.org/2000/svg";

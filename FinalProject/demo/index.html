@@ -78,6 +78,9 @@ svg{width:100%;height:100%;display:block}
 .entry.hit{border-left-color:var(--danger)} .entry.hit .tag{color:var(--danger)}
 .entry.hold{border-left-color:var(--safe)} .entry.hold .tag{color:var(--safe)}
 .entry.loot{border-left-color:var(--loot)} .entry.loot .tag{color:var(--loot)}
+.entry.refuse{border-left-color:var(--think)} .entry.refuse .tag{color:var(--think)}
+.entry.led{border-left-color:var(--accent)} .entry.led .tag{color:var(--accent)}
+.entry.fleet{border-left-color:var(--scan)} .entry.fleet .tag{color:var(--scan)}
 .tag{font-weight:700}
 .mono{font-family:var(--mono)}
 
@@ -279,7 +282,16 @@ svg{width:100%;height:100%;display:block}
       setNodeClass("q","think");setNodeState("q","routing…",COLORS.think);
     } else if(/reasoning/i.test(act)){
       setNodeClass("q","think");setNodeState("q","reasoning…",COLORS.think);
-    } else if(/^recon|scan/i.test(act)){
+    } else if((m=/showing text:\s*'?([^']*)'?/i.exec(act))){
+      setNodeClass("q","active");setNodeState("q","LED ▸ "+m[1],COLORS.accent);
+      addLog("led","LED MATRIX",m[1],ts);
+    } else if(/fleet/i.test(act)){
+      setNodeClass("q","active");setNodeState("q","querying fleet",COLORS.scan);
+      sendPacket("q","broker",COLORS.scan);
+      addLog("fleet","FLEET","querying the class bus",ts);
+    } else if(/refused/i.test(act)){
+      setNodeClass("q","think");setNodeState("q","REFUSED ✗",COLORS.think);
+    } else if(/network|with bjorn/i.test(act)){
       setNodeClass("q","active");setNodeState("q","tasking Bjorn",COLORS.accent);
       sendPacket("q","bjorn",COLORS.accent);
       setTimeout(function(){setNodeClass("bjorn","scan");setNodeState("bjorn","scanning",COLORS.scan);
@@ -301,7 +313,13 @@ svg{width:100%;height:100%;display:block}
   }
   function handleReply(text,ts){
     var m,ip,tgt;
-    if((m=/Breached\s+([\d.]+)/i.exec(text))||(m=/cracked .* on ([\d.]+)/i.exec(text))){
+    if(/^refused:/i.test(text)){
+      addLog("refuse","REFUSED",text,ts);
+    } else if(/^fleet recon|no other robots/i.test(text)){
+      addLog("fleet","FLEET",text,ts);
+    } else if(/^displayed/i.test(text)){
+      addLog("led","LED MATRIX",text,ts);
+    } else if((m=/Breached\s+([\d.]+)/i.exec(text))||(m=/cracked .* on ([\d.]+)/i.exec(text))){
       ip=m[1];tgt=ensureTarget(ip);setNodeClass(tgt,"hit");setNodeState(tgt,"BREACHED",COLORS.danger);
       addLog("hit","BREACH",text,ts);
     } else if((m=/Exfiltrated from\s+([\d.]+)/i.exec(text))){

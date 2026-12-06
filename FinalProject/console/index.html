@@ -158,7 +158,7 @@
   input.addEventListener("input",function(){input.style.height="auto";input.style.height=Math.min(input.scrollHeight,120)+"px";});
   input.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
   sendBtn.addEventListener("click",send);
-  ["status","scan the fleet","write HI on the matrix"].forEach(function(cmd){
+  ["write HELLO ME193 on the matrix","who else is online?","what are you doing?","write me a poem","scan my network","break into 172.20.10.13 with an ssh brute force","steal the files from 172.20.10.13"].forEach(function(cmd){
     var b=document.createElement("button");b.textContent=cmd;
     b.addEventListener("click",function(){input.value=cmd;send();});el("quick").appendChild(b);
   });

@@ -72,6 +72,7 @@ SCROLL_DELAY_S = 0.07
 # --- shared state (only the main App loop touches the matrix / state) -------
 _cmd_queue: "queue.Queue" = queue.Queue()
 _current_action = "idle"
+_last_op = ""          # short summary of the last real op, for `status` to report
 _state = "running"
 _client = None
 
@@ -265,7 +266,8 @@ def skill_mqtt_recon(args):
 
 def skill_status(args):
     publish_status()
-    return _current_action
+    return (f"online as {DEVICE_ID}, idle — last op: {_last_op}"
+            if _last_op else f"online as {DEVICE_ID}, idle, ready for a command")
 
 
 def skill_refuse(args):
@@ -524,15 +526,19 @@ def handle_command(raw: str):
     # PASS 2: if the plan gathered observations, reason over them and reply with
     # the brief instead of the raw skill output. Only observation commands pay
     # this second-pass latency; "write HI" and friends stay single-pass.
+    global _last_op
+    out = ""
     if observations:
         set_action("reasoning over recon")
         brief = _synthesize(raw, observations)
         if brief:
-            set_action("idle")
-            reply(brief)
-            return
+            out = brief
+    if not out:
+        out = "; ".join(results)
+    if [c.get("skill") for c in calls] != ["status"]:   # a status query shouldn't overwrite the memory
+        _last_op = out[:120]
     set_action("idle")
-    reply("; ".join(results))
+    reply(out)
 
 
 def reply(text: str):

@@ -38,11 +38,11 @@ def _get(path: str) -> str:
         return r.read().decode("utf-8", "replace")
 
 
-def _post(path: str, obj=None) -> str:
+def _post(path: str, obj=None, timeout=None) -> str:
     data = json.dumps(obj).encode() if obj is not None else b""
     req = urllib.request.Request(BJORN_URL + path, data=data, method="POST",
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    with urllib.request.urlopen(req, timeout=timeout or TIMEOUT) as r:
         return r.read().decode("utf-8", "replace")
 
 
@@ -54,9 +54,12 @@ def reachable() -> bool:
         return False
 
 
-def start_recon() -> str:
-    """Start the engine; in manual_mode this scans + fills netkb without attacking."""
-    return _post("/start_orchestrator")
+def scan_now() -> str:
+    """Trigger a SCAN-ONLY recon via our added /scan_now endpoint — runs the network
+    scanner once and fills netkb, with NO attack loop. Blocks until the scan finishes
+    (~20-30 s on the Pi Zero), so it uses a long timeout. (NB: /start_orchestrator would
+    scan AND auto-attack, so we never use it for recon.)"""
+    return _post("/scan_now", timeout=90)
 
 
 def stop() -> str:

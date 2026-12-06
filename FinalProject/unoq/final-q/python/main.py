@@ -274,10 +274,15 @@ def skill_refuse(args):
 
 
 def skill_bjorn_scan(args):
-    """Recon: report what Bjorn sees on the network (its netkb). Read-only."""
-    set_action("recon: reading Bjorn's network map")
+    """Recon: run a fresh SCAN-ONLY sweep via Bjorn's /scan_now (no attacks), then
+    report the network map. Deterministic summary (no LLM) so the facts are exact."""
     if bjorn is None:
         return "bjorn client unavailable"
+    set_action("recon: scanning the network with Bjorn")
+    try:
+        bjorn.scan_now()          # fresh scan-only; blocks ~20-30 s; never attacks
+    except Exception as e:
+        print(f"[bjorn] scan_now failed ({e}); using last-known netkb", flush=True)
     return "bjorn recon — " + bjorn.summarize_netkb(bjorn.netkb())
 
 
@@ -311,7 +316,10 @@ SKILLS = {
 
 # Skills whose output is DATA worth reasoning over -> trigger the pass-2 brief.
 # (Bjorn's scan will join this set when Layer C lands.)
-OBSERVATION_SKILLS = {"mqtt_recon", "bjorn_scan", "bjorn_attack"}
+# Which skills' output is DATA the LLM should reason over (pass-2 brief). bjorn_scan is
+# deliberately NOT here: its netkb summary is deterministic + accurate, so we return it
+# verbatim rather than let the 0.8B garble the facts (LLM proposes, code states facts).
+OBSERVATION_SKILLS = {"mqtt_recon", "bjorn_attack"}
 
 
 # ---------------------------------------------------------------------------

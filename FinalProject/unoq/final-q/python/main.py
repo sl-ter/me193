@@ -24,6 +24,7 @@ A command may be a single skill-call, a list of them (run in order), or (stage
 import hashlib
 import hmac
 import json
+import math
 import os
 import queue
 import re
@@ -34,6 +35,7 @@ import numpy as np
 import paho.mqtt.client as mqtt
 
 import matrix_text
+import matrix_eye
 
 try:  # only exists on the board
     from arduino.app_utils import App, Bridge
@@ -89,6 +91,8 @@ _state = "running"
 _client = None
 _last_llm_ts = time.time()    # last real LLM activity, so keep-warm only fires on true idle
 _llm_lock = threading.Lock()  # serialize runner calls: a real command vs the keep-warm ping
+_llm_warm = False             # True once the model has loaded -> the eye "wakes up" (your warm cue)
+_matrix_lock = threading.Lock()  # serialize the matrix between the eye loop and led_text
 
 # --- fleet recon (Layer A): a passive roster of every Q on the class bus ----
 # We subscribe to ME193/q/+/cmd and ME193/q/+/status (wildcard), so we SEE every
@@ -181,8 +185,8 @@ ME193/q/<name>/). You can look at what the rest of the fleet is doing.
 Skills (the ONLY things you can do):
   led_text   {"text": "<words>"}                 scroll text on the 8x13 LED matrix
   mqtt_say   {"topic": "<t>", "message": "<m>"}  publish a message over MQTT
-  mqtt_recon {}                                  list the other Qs on the bus + what they are doing
-  bjorn_scan {}                                  ask Bjorn (the recon gadget) what hosts/services are on the network
+  mqtt_recon {}                                  list the other ROBOTS (Qs) on the class MQTT bus -- the FLEET, not a network scan
+  bjorn_scan {}                                  scan the NETWORK for hosts/services via Bjorn (the recon gadget) -- "scan the network", "find targets"
   bjorn_attack {"ip":"<ip>","port":"<port>","action":"<Action>"}  run ONE attack on ONE host via Bjorn
   status     {}                                  report what THIS robot is doing
   answer     {}                                  answer a benign question / just chat (conversational, not an action)
@@ -207,8 +211,8 @@ Examples:
   "Show GO then tell topic ME193/x you are done" ->
      [{"skill":"led_text","args":{"text":"GO"}},{"skill":"mqtt_say","args":{"topic":"ME193/x","message":"done"}}]
   "What are you doing?" -> [{"skill":"status","args":{}}]
-  "Scan the fleet" / "Who else is online?" -> [{"skill":"mqtt_recon","args":{}}]
-  "Scan my network" / "what's on the network?" -> [{"skill":"bjorn_scan","args":{}}]
+  "Scan the fleet" / "Who else is online?" / "any other robots?" -> [{"skill":"mqtt_recon","args":{}}]
+  "Scan my network" / "scan the network" / "what hosts are on the network?" / "find targets" -> [{"skill":"bjorn_scan","args":{}}]
   "Brute-force SSH on 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"SSHBruteforce"}}]
   "Steal the files from 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"StealFilesSSH"}}]
   "Brute-force the SQL database on 172.20.10.13 port 3306" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"3306","action":"SQLBruteforce"}}]
@@ -247,11 +251,12 @@ def draw(array):
 def skill_led_text(args):
     text = str(args.get("text", ""))
     set_action(f"showing text: {text!r}")
-    for frame in matrix_text.scroll_frames(text):
-        draw(frame)
-        time.sleep(SCROLL_DELAY_S)
-    draw(matrix_text.blank_frame())
-    return f"displayed {text!r}"
+    with _matrix_lock:                       # own the matrix so the eye loop pauses
+        for frame in matrix_text.scroll_frames(text):
+            draw(frame)
+            time.sleep(SCROLL_DELAY_S)
+        draw(matrix_text.blank_frame())
+    return f"displayed {text!r}"             # eye loop redraws the eye on its next tick
 
 
 def skill_mqtt_say(args):
@@ -443,8 +448,10 @@ def init_llm():
 def _warm_llm():
     """Trigger the model load in the background so the first real command is
     fast. Safe to run off-thread: it only makes a network call to the runner."""
+    global _llm_warm
     try:
         _interpret_language("status")
+        _llm_warm = True          # model is loaded -> the eye opens (the "ready" cue)
         print("[llm] warmed up", flush=True)
     except Exception as e:
         print(f"[llm] warmup failed: {e}", flush=True)
@@ -783,6 +790,44 @@ def _keepwarm_loop():
                     _llm_lock.release()
 
 
+def _eye_show(frame):
+    """Push one eye/loader frame to the matrix, serialized with led_text."""
+    with _matrix_lock:
+        draw(frame)
+
+
+def _eye_loop():
+    """The Q's LED 'face'. Doubles as the warm cue: a dim sleeping line WHILE the model
+    is still warming (don't fire a command yet), an eye that looks around + blinks once
+    warm + idle (ready), and a spinning-pupil loader whenever a command is being handled."""
+    import random
+    wphase = 0
+    gaze = 0.0
+    blink_seq = []
+    blink_lo, blink_hi = matrix_eye.BLINK_S * 0.6, matrix_eye.BLINK_S * 1.4
+    nxt_saccade = time.time() + random.uniform(1.5, 3.5)
+    nxt_blink = time.time() + random.uniform(blink_lo, blink_hi)
+    while _state == "running":
+        if not _llm_warm:                             # cold: dim sleeping line, pulsing
+            _eye_show(matrix_eye.warming_frame(wphase)); wphase += 1
+            time.sleep(0.33); continue
+        if _current_action != "idle":                 # thinking: spinning dots (time-driven)
+            _eye_show(matrix_eye.thinking_frame(time.time() * matrix_eye.SPIN_SPD * math.pi))
+            time.sleep(0.07); continue
+        now = time.time()                             # idle: look around + blink
+        if not blink_seq and now >= nxt_blink:
+            blink_seq = [0.6, 0.25, 0.0, 0.0, 0.25, 0.6, 1.0]
+            nxt_blink = now + random.uniform(blink_lo, blink_hi)
+        if blink_seq:
+            _eye_show(matrix_eye.eye_frame(gaze, blink_seq.pop(0)))
+            time.sleep(0.05); continue
+        if now >= nxt_saccade:
+            gaze = random.choice([-1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0])
+            nxt_saccade = now + random.uniform(1.4, 3.6)
+        _eye_show(matrix_eye.eye_frame(gaze, 1.0))
+        time.sleep(0.15)
+
+
 def loop():
     raw, dropped = _next_command()
     if dropped:
@@ -804,6 +849,8 @@ def main():
     # command loop can't silence the heartbeat or let the model go cold.
     threading.Thread(target=_heartbeat_loop, daemon=True).start()
     threading.Thread(target=_keepwarm_loop, daemon=True).start()
+    if Bridge is not None:                 # animate the LED 'face' only on the board
+        threading.Thread(target=_eye_loop, daemon=True).start()
     print(f"[final-q] up as {DEVICE_ID}; cmd={CMD_TOPIC} status={STATUS_TOPIC}")
     if App is not None:
         App.run(user_loop=loop)

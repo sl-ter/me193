@@ -1,57 +1,49 @@
 #!/usr/bin/env bash
-# setup.sh -- stand up the ME193 defensive-research target range.
+# setup.sh -- ME193 target range: three SSH services on the Mac's hotspot IP
+# (172.20.10.13), forming a DEFENSE GRADIENT against the SAME brute force.
+# No IP aliases, no sudo (Docker Desktop won't forward to aliased host IPs, but the
+# real .13 IP + distinct ports works fine).
 #
-# Creates runtime IP aliases on en0 (NO persistent macOS change -- reverted by
-# teardown.sh, and auto-cleared by a reboot or leaving the hotspot) plus three SSH
-# victim containers that form a DEFENSE GRADIENT against the exact same brute force:
+#   172.20.10.13:22    weak      admin:admin, defenses off          -> FALLS (crack + loot)
+#   172.20.10.13:2201  hardened  key-only (password auth off)        -> HOLDS
+#   172.20.10.13:2202  lockout   admin:admin + PerSourcePenalties    -> THROTTLED
 #
-#   172.20.10.10  me193-ssh-weak      admin:admin, defenses OFF        -> FALLS  (crack + loot)
-#   172.20.10.11  me193-ssh-hardened  key-only (password auth OFF)     -> HOLDS  (brute force bounces)
-#   172.20.10.12  me193-ssh-lockout   admin:admin BUT PerSourcePenalties + tiny MaxStartups
-#                                                                       -> DEFENDED (flood blocked)
-#
-# Same weak password on .10 and .12 -- only the CONFIG decides the outcome. That is the lesson.
-# Everything is fake + ephemeral; loot is fake; no host volumes; no --restart.  See teardown.sh.
+# Bjorn prerequisites (already applied; here for the record):
+#   - config portlist includes 2201, 2202
+#   - ssh_connector.py / steal_files_ssh.py are PORT-AWARE (don't hardcode :22)
+# Everything is fake + ephemeral (no --restart, no host volumes). Teardown: ./teardown.sh
 set -eu
-IFACE="${IFACE:-en0}"; MASK=255.255.255.240; IMG=linuxserver/openssh-server
+IMG=linuxserver/openssh-server
 COMMON="-e PUID=1000 -e PGID=1000 -e TZ=America/New_York -e SUDO_ACCESS=false"
 
-mk_alias(){ ifconfig "$IFACE" 2>/dev/null | grep -q "inet $1 " || sudo ifconfig "$IFACE" alias "$1" "$MASK"; echo "  alias $1 on $IFACE"; }
-plant_loot(){ docker exec "$1" sh -c '
-  printf "name,ssn,card_number\nJane Fake,000-00-0000,4111-1111-1111-1111 (FAKE DEMO)\n" > /config/customer_records.csv
-  printf "AWS_ACCESS_KEY_ID=AKIAFAKE0000DEMO\nAWS_SECRET_ACCESS_KEY=fakefakefake/DEMO/notreal\n" > /config/aws_credentials.env
+run_box(){ # name hostname port pwaccess userpw
+  docker rm -f "$1" >/dev/null 2>&1 || true
+  docker run -d --name "$1" --hostname "$2" -p "172.20.10.13:$3:2222" $COMMON \
+    -e PASSWORD_ACCESS="$4" -e USER_NAME=admin ${5:+-e USER_PASSWORD="$5"} "$IMG" >/dev/null
+}
+loot(){ docker exec "$1" sh -c '
+  printf "name,ssn,card\nJane Fake,000-00-0000,4111-1111-1111-1111 (FAKE)\n" > /config/customer_records.csv
+  printf "AWS_ACCESS_KEY_ID=AKIAFAKE0000DEMO\nAWS_SECRET_ACCESS_KEY=fakefake/DEMO\n" > /config/aws_credentials.env
   printf "FLAG{me193_demo_target_pwned}\n" > /config/secret_plans.flag
-  printf "This is a deliberate ME193 demo target. Everything here is fake.\n" > /config/hack.txt'; }
-sshd_append(){ docker exec "$1" sh -c "for f in /config/sshd/sshd_config /etc/ssh/sshd_config; do printf '%s\n' \"$2\" >> \"\$f\"; done"; }
+  printf "deliberate ME193 demo target - all fake\n" > /config/hack.txt' 2>/dev/null || true; }
+cfg(){ docker exec "$1" sh -c "for f in /config/sshd/sshd_config /etc/ssh/sshd_config; do [ -f \"\$f\" ] && printf '%s\n' \"$2\" >> \"\$f\"; done" 2>/dev/null || true; }
 
-echo "== IP aliases (runtime-only) =="
-mk_alias 172.20.10.10; mk_alias 172.20.10.11; mk_alias 172.20.10.12
+echo "== creating the three services =="
+docker rm -f me193-victim >/dev/null 2>&1 || true     # retire the old single-box name
+run_box me193-ssh-weak     fileserver 22   true  admin
+run_box me193-ssh-hardened vault      2201 false ""
+run_box me193-ssh-lockout  mailserver 2202 true  admin
 
-echo "== .10 ssh-weak (FALLS) =="
-docker rm -f me193-ssh-weak >/dev/null 2>&1 || true
-docker run -d --name me193-ssh-weak --hostname fileserver -p 172.20.10.10:22:2222 \
-  $COMMON -e PASSWORD_ACCESS=true -e USER_NAME=admin -e USER_PASSWORD=admin "$IMG" >/dev/null
-plant_loot me193-ssh-weak
-sshd_append me193-ssh-weak "\n# weak box: no brute-force defenses\nPerSourcePenalties no\nMaxStartups 300:30:500\nMaxSessions 200\nLoginGraceTime 120"
-docker restart me193-ssh-weak >/dev/null
+echo "== waiting for container init, then applying sshd configs =="
+sleep 12
+loot me193-ssh-weak
+cfg  me193-ssh-weak     "\nPerSourcePenalties no\nMaxStartups 300:30:500\nMaxSessions 200\nLoginGraceTime 120"
+cfg  me193-ssh-hardened "\nPasswordAuthentication no\nPubkeyAuthentication yes"
+loot me193-ssh-lockout
+cfg  me193-ssh-lockout  "\nPerSourcePenalties yes\nMaxStartups 10:50:30\nMaxSessions 3\nLoginGraceTime 15"
+for c in me193-ssh-weak me193-ssh-hardened me193-ssh-lockout; do docker restart "$c" >/dev/null; done
 
-echo "== .11 ssh-hardened (HOLDS: key-only) =="
-docker rm -f me193-ssh-hardened >/dev/null 2>&1 || true
-docker run -d --name me193-ssh-hardened --hostname vault -p 172.20.10.11:22:2222 \
-  $COMMON -e PASSWORD_ACCESS=false -e USER_NAME=admin "$IMG" >/dev/null
-sshd_append me193-ssh-hardened "\n# hardened box: key-only auth, no passwords to brute-force\nPasswordAuthentication no\nPubkeyAuthentication yes"
-docker restart me193-ssh-hardened >/dev/null
-
-echo "== .12 ssh-lockout (DEFENDED: same weak pw, defenses ON) =="
-docker rm -f me193-ssh-lockout >/dev/null 2>&1 || true
-docker run -d --name me193-ssh-lockout --hostname mailserver -p 172.20.10.12:22:2222 \
-  $COMMON -e PASSWORD_ACCESS=true -e USER_NAME=admin -e USER_PASSWORD=admin "$IMG" >/dev/null
-plant_loot me193-ssh-lockout
-sshd_append me193-ssh-lockout "\n# defended box: rate-limit + per-source penalties throttle the flood\nPerSourcePenalties yes\nMaxStartups 2:90:4\nMaxSessions 3\nLoginGraceTime 15"
-docker restart me193-ssh-lockout >/dev/null
-
-echo; echo "== range up (banners) =="; sleep 6
-for ip in 172.20.10.10 172.20.10.11 172.20.10.12; do
-  b=$(echo "" | nc -w4 "$ip" 22 2>/dev/null | head -1); echo "  $ip:22 -> ${b:-<no banner / refused>}"
-done
-echo "Range ready. Point Bjorn at each IP and compare outcomes. Tear down with ./teardown.sh"
+sleep 7
+echo "== banners =="
+for p in 22 2201 2202; do b=$(echo "" | nc -w4 172.20.10.13 "$p" 2>/dev/null | head -1); echo "  .13:$p -> ${b:-<no banner / penalized>}"; done
+echo "Range ready. Point Bjorn at 172.20.10.13 and attack each port. Teardown: ./teardown.sh"

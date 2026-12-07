@@ -14,9 +14,11 @@ Examples:
     python commander.py raw '[{"skill":"led_text","args":{"text":"HI"}}]'
     python commander.py nl "write HI then tell me you are done"   # stage 1+
 
-Env: Q_NAME (default sam), Q_BROKER (default test.mosquitto.org), Q_PORT (1883).
-Note: the brief's ws://test.mosquitto.org:8080 reaches the same broker/topics,
-so publishing over TCP 1883 here is equivalent.
+Env: Q_NAME (default sam), Q_BROKER (default broker.emqx.io), Q_PORT (1883).
+Note: the Q, web console and C2 map all run on broker.emqx.io now (test.mosquitto.org
+kept silently dropping the Q's connection), so this defaults there too — otherwise a
+command publishes to a broker the Q isn't on and you get silence. Override with Q_BROKER
+(e.g. the brief's test.mosquitto.org) if you point the Q elsewhere.
 """
 
 import hashlib
@@ -29,7 +31,7 @@ import time
 import paho.mqtt.client as mqtt
 
 NAME = os.environ.get("Q_NAME", "sam")
-BROKER = os.environ.get("Q_BROKER", "test.mosquitto.org")
+BROKER = os.environ.get("Q_BROKER", "broker.emqx.io")
 PORT = int(os.environ.get("Q_PORT", "1883"))
 CMD_TOPIC = f"ME193/q/{NAME}/cmd"
 STATUS_TOPIC = f"ME193/q/{NAME}/status"

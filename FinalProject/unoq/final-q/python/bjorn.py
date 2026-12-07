@@ -93,22 +93,56 @@ def credentials() -> str:
 
 def cracked(ip: str = "", port: str = "") -> str:
     """Cracked creds as 'user:pass on ip:port', filtered by ip AND port. Port matters:
-    multiple services can share one IP (e.g. :22/:2201/:2202), so an IP-only match would
-    wrongly report a different port's crack. Cols: MAC, IP, Host, User, Pass, Port."""
+    multiple services share one IP (:22/:2201/:3306/:445), so an IP-only match would
+    report a different port's crack.
+
+    /list_credentials renders one <table> per service and their COLUMNS DIFFER:
+      ssh/ftp/rdp/telnet: MAC, IP, Host, User, Password, Port   (6 cols)
+      sql:                IP, User, Password, Port, Database     (5 cols, no MAC/Host)
+      smb:                MAC, IP, Host, Share, User, Password, Port (7 cols)
+    So map each table's columns by HEADER NAME (not a fixed index) -- otherwise SMB's
+    extra Share column and SQL's missing MAC column shift Port and the match silently
+    fails (which made the brief wrongly report a real crack as 'held')."""
     try:
         html = _get("/list_credentials")
     except (urllib.error.URLError, OSError):
         return ""
     lines = []
-    for tr in re.findall(r"<tr>(.*?)</tr>", html, re.S):
-        cells = [re.sub(r"<[^>]*>", "", c).strip()
-                 for c in re.findall(r"<td>(.*?)</td>", tr, re.S)]
-        if len(cells) >= 6 and cells[3] and cells[4]:
-            if ip and cells[1] != ip:
+    for block in re.split(r"<table", html, flags=re.S):        # one block per table
+        rows = re.findall(r"<tr>(.*?)</tr>", block, re.S)
+        if not rows:
+            continue
+        hdr = [re.sub(r"<[^>]*>", "", c).strip().lower()
+               for c in re.findall(r"<th>(.*?)</th>", rows[0], re.S)]
+        if not hdr:
+            continue
+
+        def idx(*names):
+            for n in names:
+                if n in hdr:
+                    return hdr.index(n)
+            return -1
+
+        i_ip, i_user, i_pass, i_port = (idx("ip address", "ips", "ip"),
+                                        idx("user", "username"),
+                                        idx("password", "pass"),
+                                        idx("port"))
+        if min(i_ip, i_user, i_pass, i_port) < 0:
+            continue
+        for tr in rows[1:]:
+            cells = [re.sub(r"<[^>]*>", "", c).strip()
+                     for c in re.findall(r"<td>(.*?)</td>", tr, re.S)]
+            if len(cells) <= max(i_ip, i_user, i_pass, i_port):
                 continue
-            if port and cells[5] != str(port):
+            c_ip, c_user, c_pass, c_port = (cells[i_ip], cells[i_user],
+                                            cells[i_pass], cells[i_port])
+            if not (c_user and c_pass):
                 continue
-            lines.append(f"{cells[3]}:{cells[4]} on {cells[1]}:{cells[5]}")
+            if ip and c_ip != ip:
+                continue
+            if port and c_port != str(port):
+                continue
+            lines.append(f"{c_user}:{c_pass} on {c_ip}:{c_port}")
     return "; ".join(dict.fromkeys(lines))      # dedupe, keep order
 
 
@@ -123,16 +157,26 @@ def _leaf_files(node, acc):
             acc.append((node["name"], node.get("path", "")))
 
 
+# Exfiltrated loot is filed under data_stolen/<service>/<mac>_<ip>/..., so map the
+# attacked port to its loot sub-dir to report only THAT protocol's files (otherwise a
+# single steal would list every service's loot for the host).
+_LOOT_DIR = {"21": "ftp", "22": "ssh", "2201": "ssh", "2202": "ssh", "23": "telnet",
+             "139": "smb", "445": "smb", "3306": "sql", "1433": "sql", "3389": "rdp"}
+
+
 def loot(ip: str = "", port: str = "") -> str:
-    """Names of exfiltrated files via /list_files (filtered by ip in path). The stolen-file
-    tree is keyed by mac_ip (not port), so `port` is accepted for call symmetry but not used."""
+    """Names of exfiltrated files via /list_files, filtered by ip in the path AND (when the
+    port maps to a known loot dir) by that service's sub-dir, so each steal reports only
+    its own protocol's files."""
     try:
         data = json.loads(_get("/list_files"))
     except (ValueError, json.JSONDecodeError, urllib.error.URLError, OSError):
         return ""
     acc = []
     _leaf_files(data, acc)
-    names = [n for (n, p) in acc if (not ip or ip in p)]
+    svc = _LOOT_DIR.get(str(port))
+    names = [n for (n, p) in acc
+             if (not ip or ip in p) and (not svc or ("/" + svc + "/") in p)]
     return ", ".join(dict.fromkeys(names))
 
 

@@ -1071,3 +1071,41 @@ real bugs plus a round of feature requests.
   blocked attack, then return to idle — status keeps flowing while the single-threaded loop is busy.
 - **Demo-day gotcha found:** `final-q` has no autostart, so a power-cycle drops it. Start it (or add
   a unit like board-status) before demoing. Still unstaged/uncommitted.
+
+## Final project: SMB lane fixed end-to-end + multi-protocol range + brief/map fixes — 2026-12-07
+
+Goal: more ways to show Bjorn (SSH + SQL + SMB), all driven by plain English through the Q.
+
+- **SMB: three stacked bugs, all fixed server-side (zero Bjorn code changes).**
+  1. `SMBBruteforce` threw `index 0 is out of bounds for axis 0 with size 0` — `smb_connector.py`
+     filters the netkb for `:445` then does `.values[0]`; the victim wasn't scanned, so the frame was
+     empty. Fix: flip Bjorn to **web-only** and `/scan_now` → netkb learns `:445`/`:3306`. (SQL happened
+     to work without it; SMB's module gates on the port.)
+  2. Brute then ran but cracked nothing: **pysmb only speaks SMB1/NT1**, modern Samba disables SMB1
+     (`ProtocolError: no pysmb dialects`, proven from the laptop both `is_direct_tcp` ways). Fix:
+     `-g "server min protocol = NT1"` on the `dperson/samba` victim → cracks `admin:admin`.
+  3. `StealFilesSMB` connected but stole 0 files: `find_files` only grabs names/extensions on Bjorn's
+     steal list, and our loot was `.txt`. Fix: loot uses `.csv/.env/.flag`. Now exfiltrates all 3 files.
+  - End-to-end: recon ✅ → crack `admin:admin` ✅ → exfiltrate `payroll.csv`/`aws_credentials.env`/
+    `secret_plans.flag` ✅. SSH + SQL + SMB all do the full chain now.
+- **Bjorn left in web-only mode** (orchestrator off, scan-only) — note the e-ink can't claim GPIO when
+  flipped live (`lgpio GPIO busy`); harmless, the HTTP API is what the Q uses. A clean boot clears it
+  but restarts the full orchestrator, so re-flip to web-only for a controlled demo.
+- **Range now reproducible (`demo-range/setup.sh` rewritten):** builds all four services — SSH weak `:22`
+  / hardened `:2201` / SQL `:3306` / SMB `:445` — with the SMB1 flag + filter-matching loot baked in,
+  the `:2202` lockout dropped, and **auto-detects the current hotspot IP** (survives a network move).
+  `teardown.sh` cleans up `me193-sql`/`me193-smb` too.
+- **`bjorn.py cracked()` rewritten** — `/list_credentials` renders one table per service with DIFFERENT
+  columns (ssh 6-col, sql 5-col no-MAC, smb 7-col w/ Share), so the old fixed-index parse read SMB's
+  Password as the Port and never matched → the NL brief said "held" on a real crack. Now maps columns
+  **by header name**; validated against live HTML (SMB/SQL/SSH right, hardened `:2201` empty).
+- **`loot()` now filters by service dir** (port→`ssh/smb/sql/...`) so each steal reports only its own
+  protocol's files; **steal brief now includes the port** (`Exfiltrated from ip:port …`) so the C2 map
+  keys loot onto the attacked node instead of a duplicate ip-only node. Both validated on live data.
+- **C2 map (`demo/index.html`): persistent per-port verdict badges** — BREACHED/HELD/LOOTED pills under
+  each target node, set from the brief, survive new activity (JS node-checked). Prompt gained SMB examples.
+- **NL pipeline verified when warm** (test #1): "break into the SMB share on 172.20.10.13" → heartbeats
+  `interpreting` (busy_s live) → `bjorn: SMBBruteforce on …:445` → brief. **Cold-start caveat (demo-day):**
+  a command fired before the model warms can wedge the single-threaded loop ~180–230s (past the 150s
+  best-effort timeout, which the brick ignores). Warm the model first (wait for `[llm] warmed up`).
+- Not committed yet (setup/teardown, main.py prompt+steal-brief, bjorn.py cracked+loot, demo/index.html).

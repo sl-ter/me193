@@ -127,6 +127,9 @@ svg{width:100%;height:100%;display:block}
 .node .glyph{font:700 14px var(--mono);fill:var(--fg);text-anchor:middle;dominant-baseline:central}
 .node .name{font:600 11px var(--sans);fill:var(--fg);text-anchor:middle}
 .node .role{font:500 9px var(--mono);fill:var(--muted);text-anchor:middle}
+.node .vbadge{opacity:0;transition:opacity .25s}
+.node .vbadge rect{fill:#0b0e13}
+.node .vbadge text{font:700 9px var(--mono);text-anchor:middle;dominant-baseline:central;letter-spacing:.6px}
 .bubble-g text{font:600 10px var(--mono);text-anchor:middle;dominant-baseline:central}
 .bubble-g rect{fill:#0a0f17}
 @media (max-width:820px){.tech{position:fixed;inset:0;width:100%;z-index:20}.tech .maparea{height:48%}}
@@ -266,14 +269,20 @@ svg{width:100%;height:100%;display:block}
     var gl=el("text",{class:"glyph",x:0,y:1});gl.textContent=n.glyph;g.appendChild(gl);
     var nm=el("text",{class:"name",x:0,y:r+17});nm.textContent=n.name;g.appendChild(nm);
     var rl=el("text",{class:"role",x:0,y:r+30});rl.textContent=n.role;g.appendChild(rl);
+    var vb=el("g",{class:"vbadge",transform:"translate(0,"+(r+45)+")"});
+    var vbr=el("rect",{x:-34,y:-9,width:68,height:18,rx:7});var vbt=el("text",{x:0,y:0});
+    vb.appendChild(vbr);vb.appendChild(vbt);g.appendChild(vb);
     var bub=el("g",{class:"bubble-g",opacity:0,transform:"translate(0,"+(-r-24)+")"});
     var rect=el("rect",{x:-40,y:-10,width:80,height:20,rx:10});var txt=el("text",{x:0,y:0});
     bub.appendChild(rect);bub.appendChild(txt);g.appendChild(bub);
-    LN.appendChild(g);n._g=g;n._bub={g:bub,rect:rect,text:txt,dots:0,base:"",working:false,color:COLORS.accent};}
+    LN.appendChild(g);n._g=g;n._vb={g:vb,rect:vbr,text:vbt};n._bub={g:bub,rect:rect,text:txt,dots:0,base:"",working:false,color:COLORS.accent};}
   function ensureTarget(ip){if(targets[ip])return targets[ip];
     var i=Object.keys(targets).length,slot=slots[Math.min(i,slots.length-1)];var id="t_"+ip.replace(/[^0-9]/g,"_");
     NODES[id]={x:960,y:slot,glyph:"▣",name:ip,role:"target",r:19};targets[ip]=id;drawNode(id);drawEdges();return id;}
   function setC(id,c){var n=NODES[id];if(n&&n._g)n._g.setAttribute("class","node"+(c?" "+c:""));}
+  function setBadge(id,text,color){var n=NODES[id];if(!n||!n._vb)return;var b=n._vb;
+    b.text.textContent=text;b.text.setAttribute("fill",color);b.rect.setAttribute("stroke",color);
+    var w=Math.max(46,text.length*6.8+16);b.rect.setAttribute("x",-w/2);b.rect.setAttribute("width",w);b.g.setAttribute("opacity","1");}
   function setLive(a,b,on){var e=edges[ekey(a,b)];if(e)e.setAttribute("class","edge"+(on?" live":""));}
   function renderBub(b){var t=b.base+(b.working?Array(b.dots+1).join("."):"");b.text.textContent=t;b.text.setAttribute("fill",b.color);
     var w=Math.max(44,t.length*6.6+16);b.rect.setAttribute("x",-w/2);b.rect.setAttribute("width",w);b.rect.setAttribute("stroke",b.color);}
@@ -324,9 +333,9 @@ svg{width:100%;height:100%;display:block}
     else if(/^fleet recon|no other robots/i.test(text)){addLog("fleet","FLEET",text,"Q + bus",ts);}
     else if(/^displayed/i.test(text)){addLog("led","LED",text,"Q",ts);}
     else if(/^bjorn recon/i.test(text)){addLog("recon","RECON",text,"Bjorn → Q",ts);}
-    else if((m=/Breached\s+([\d.]+):?(\d+)?/i.exec(text))){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"hit");bub(tgt,"BREACHED",COLORS.danger,false);addLog("hit","BREACH",text,"Bjorn → Q",ts);}
-    else if((m=/Exfiltrated from\s+([\d.]+):?(\d+)?/i.exec(text))){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"loot");bub(tgt,"LOOTED",COLORS.loot,false);addLog("loot","LOOT",text,"Bjorn → Q",ts);}
-    else if(/held|no credentials/i.test(text)){m=/on\s+([\d.]+):?(\d+)?/i.exec(text);if(m){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"hold");bub(tgt,"HELD",COLORS.safe,false);}addLog("hold","HELD",text,"Bjorn → Q",ts);}
+    else if((m=/Breached\s+([\d.]+):?(\d+)?/i.exec(text))){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"hit");bub(tgt,"BREACHED",COLORS.danger,false);setBadge(tgt,"BREACHED",COLORS.danger);addLog("hit","BREACH",text,"Bjorn → Q",ts);}
+    else if((m=/Exfiltrated from\s+([\d.]+):?(\d+)?/i.exec(text))){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"loot");bub(tgt,"LOOTED",COLORS.loot,false);setBadge(tgt,"LOOTED",COLORS.loot);addLog("loot","LOOT",text,"Bjorn → Q",ts);}
+    else if(/held|no credentials/i.test(text)){m=/on\s+([\d.]+):?(\d+)?/i.exec(text);if(m){key=m[1]+(m[2]?":"+m[2]:"");tgt=ensureTarget(key);setC(tgt,"hold");bub(tgt,"HELD",COLORS.safe,false);setBadge(tgt,"HELD",COLORS.safe);}addLog("hold","HELD",text,"Bjorn → Q",ts);}
     else{addLog(/error/i.test(text)?"refuse":"chat","REPLY",text,"Q",ts);}
     setC("q","active");bub("q","briefing",COLORS.accent,false);chain(["q","broker","op"],COLORS.accent);
     clearTimeout(settleTimer);settleTimer=setTimeout(function(){resetTransient();setC("bjorn","");hideBub("bjorn");},1800);

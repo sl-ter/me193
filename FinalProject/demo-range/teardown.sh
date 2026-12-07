@@ -10,7 +10,7 @@
 
 set -u
 IFACE="${IFACE:-en0}"
-CONTAINERS=(me193-victim me193-ssh-weak me193-ssh-hardened me193-ssh-lockout me193-ftp-weak)
+CONTAINERS=(me193-victim me193-ssh-weak me193-ssh-hardened me193-ssh-lockout me193-ftp-weak me193-sql me193-smb)
 ALIASES=(172.20.10.10 172.20.10.11 172.20.10.12)
 
 echo "== removing victim containers =="

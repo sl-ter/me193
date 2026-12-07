@@ -1012,3 +1012,62 @@ real bugs plus a round of feature requests.
 - **Target range** (`FinalProject/demo-range/{setup,teardown}.sh`): a 3-box SSH **defense gradient** — `.10` weak (falls), `.11` key-only (holds), `.12` PerSourcePenalties+tiny-MaxStartups (throttled). Uses **runtime IP aliases on en0** (no persistent macOS change; reverted by teardown or reboot). Needs the user's `sudo` to run.
 - **New C2 operations map** `FinalProject/demo/index.html` (replaces the old linear "blocks" demo): a dark NOC network graph (operator → broker → Q → Bjorn → targets) animated by **real MQTT events**, with live mode + slo-mo replay. Served at https://sl-ter.github.io/me193/FinalProject/demo/
 - **Robustness limitations found (writeup, limitations/next-steps):** single-threaded agent loop (no status/heartbeat while reasoning), no LLM-call timeout (cold call ~156 s hangs it), unbounded command queue (batching commands while cold = minutes of backlog + silence). Demo rule: one command at a time, wait for the reply, keep the model warm.
+
+## Final project: port-aware crack reporting (defense-gradient bug fix) — 2026-12-06
+
+- **Completed a half-finished fix from the prior session** (cut off mid-edit by a safeguard). The
+  3-service-on-one-IP defense gradient (`.13:22` weak / `:2201` key-only / `:2202` lockout) had a
+  false-positive in the attack brief: `bjorn.cracked(ip)` filtered by **IP only**, so after cracking
+  `:22` (admin:admin), brute-forcing the hardened `:2201`/`:2202` would report *"Breached :2201 —
+  cracked admin:admin on :22"* — the stale `:22` crack leaking onto a port that actually held.
+- `bjorn.py` was already updated last session (`cracked(ip, port)` now filters by IP **and** port,
+  with an IP-only fallback when port is empty) but its one caller in `main.py` was never updated.
+  Fix: `main.py:343` `bjorn.cracked(ip)` → `bjorn.cracked(ip, port)`. `loot()` stays IP-keyed (its
+  file tree is keyed by mac_ip, not port — documented in bjorn.py).
+- **Verified off-board** against the real `cracked()` HTML parser with a mocked `/list_credentials`:
+  after cracking `:22` only, `cracked(ip,"2201")` and `cracked(ip,"2202")` return `""` → brief reads
+  "no credentials recovered; the target held"; `cracked(ip,"22")` still returns `admin:admin on
+  :22`; empty-port fallback unchanged. Config alone now decides the outcome, correctly reported.
+- Not committed (bjorn.py + main.py left unstaged, as the prior session left bjorn.py).
+
+## Final project: demo-day robustness pass (agent liveness, backlog, keep-warm) — 2026-12-06
+
+- Hardened the single-threaded Q agent loop against the three failure modes found on 12-06
+  (silent while thinking / hangs on a stuck call / drowns in a command backlog). All in
+  `final-q/python/main.py`; all knobs env-overridable; no change to the matrix/`Bridge`
+  threading model (deliberately kept command handling on the main App thread).
+  - **Heartbeat thread** — publishes `status` on its own cadence (fast ~2 s while working,
+    ~30 s idle) so a blocking LLM call can't silence the board. Status now carries `busy_s`
+    (elapsed on the current action) → an observer sees "still thinking (42 s)" vs "hung".
+  - **Drop-stale / process-latest** — the loop drains the queue to the newest command and
+    drops the rest with a one-line reply; the queue is bounded (`CMD_QUEUE_MAX=8`, drops
+    oldest). A burst fired while cold no longer queues minutes of silent backlog.
+  - **Keep-warm pinger** — after `KEEPWARM_IDLE_S` (120 s) idle it re-primes the pass-1
+    system-prompt KV prefix with a 1-token generation, so demo commands stay on the ~24 s
+    warm path instead of the ~156 s cold reprocess. Serialized against real commands with
+    `_llm_lock` (non-blocking acquire → skips while busy). Disable with `Q_KEEPWARM=0`.
+  - **Best-effort LLM timeout** — `request_timeout`/`max_retries=0` set on the brick client
+    (catches a wedged socket; a slow cold start still allowed). Honest caveat: if a brick
+    build ignores a post-hoc set, the heartbeat is the real liveness guarantee.
+  - **Consoles** (`console/` + `demo/`): the "thinking…" indicator now ticks the elapsed
+    seconds from `busy_s` (isolated change in `demo/` — never re-runs the map animations).
+- **Verified off-board** (`venv` python): coalesce-to-latest + drop-count, bounded-queue
+  drop-oldest, `busy_s` in the status payload, keep-warm idle gate — all pass. Inline JS of
+  both consoles syntax-checked with node. `main.py` compiles. Not committed.
+- Demo rule still stands as a backstop: one command at a time, wait for the reply, keep warm.
+
+## Final project: deployed + LIVE-verified on the board (port fix + robustness) — 2026-12-07
+
+- Board came back up after a move with **`final-q` stopped** (it doesn't autostart; only
+  `board-status` does) — a "scan" looked like it hung but nothing was listening. Deployed the
+  new build over USB (`tools/deploy.py FinalProject/unoq/final-q`); confirmed the new code by the
+  boot marker `[llm] ready (timeout 150s, keep-warm on)` + `[llm] warmed up`.
+- **Live port-fix verification** against the real 3-service gradient on `172.20.10.13` (all up,
+  laptop on the hotspot), same brute force each time:
+  - `:22` (weak) → `Breached 172.20.10.13:22 … cracked admin:admin on :22` ✅ falls
+  - `:2201` (key-only) → `SSHBruteforce on …:2201 — no credentials recovered; the target held.` ✅
+    (old code: `Breached :2201 … cracked admin:admin on :22` — the false positive is gone)
+- **Live robustness:** commander saw the status heartbeat tick `busy_s 0.0 → 5.1` *during* the
+  blocked attack, then return to idle — status keeps flowing while the single-threaded loop is busy.
+- **Demo-day gotcha found:** `final-q` has no autostart, so a power-cycle drops it. Start it (or add
+  a unit like board-status) before demoing. Still unstaged/uncommitted.

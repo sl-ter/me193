@@ -1,0 +1,17 @@
+[Unit]
+Description=Auto-start final-q (ME193 final project) on boot
+# Mirror board-status-autostart.service: wait for the app runtime + docker.
+After=arduino-app-cli.service docker.service
+Requires=arduino-app-cli.service docker.service
+
+[Service]
+Type=oneshot
+User=arduino
+Environment=HOME=/home/arduino
+# The UNO Q runs one STM32-owning app at a time, so this takes over from
+# board-status. `restart` starts it whether or not it was already up.
+ExecStart=/usr/bin/arduino-app-cli app restart user:final-q
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

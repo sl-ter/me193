@@ -66,16 +66,29 @@ MQTT_PORT = int(os.environ.get("Q_PORT", "1883"))
 CMD_TOPIC = f"ME193/q/{NAME}/cmd"
 STATUS_TOPIC = f"ME193/q/{NAME}/status"
 DEVICE_ID = f"{NAME}-unoq"
-STATUS_INTERVAL = 30.0                            # retained heartbeat period
 SCROLL_DELAY_S = 0.07
 
+# --- demo-day robustness knobs (all env-overridable) ------------------------
+# The agent loop is single-threaded: one LLM call (~24 s warm, ~156 s cold) blocks
+# the loop. These keep it from going silent, hanging, or drowning in a backlog.
+HEARTBEAT_BUSY_S = float(os.environ.get("Q_HEARTBEAT_BUSY", "2"))   # status cadence while working
+HEARTBEAT_IDLE_S = float(os.environ.get("Q_HEARTBEAT_IDLE", "30"))  # status cadence while idle
+CMD_QUEUE_MAX = int(os.environ.get("Q_CMD_QUEUE_MAX", "8"))         # bound the backlog (drop oldest)
+LLM_TIMEOUT_S = float(os.environ.get("Q_LLM_TIMEOUT", "150"))       # per-call ceiling: catch a wedge, still allow a cold start
+KEEPWARM = os.environ.get("Q_KEEPWARM", "1") == "1"                 # re-prime the KV prefix when idle
+KEEPWARM_IDLE_S = float(os.environ.get("Q_KEEPWARM_IDLE", "120"))   # ping after this much idle
+KEEPWARM_POLL_S = float(os.environ.get("Q_KEEPWARM_POLL", "10"))    # how often the pinger checks
+
 # --- shared state (only the main App loop touches the matrix / state) -------
-_cmd_queue: "queue.Queue" = queue.Queue()
+_cmd_queue: "queue.Queue" = queue.Queue(maxsize=CMD_QUEUE_MAX)
 _current_action = "idle"
+_action_since = time.time()   # when _current_action last changed (for busy_s / keep-warm)
 _last_op = ""          # short summary of the last real op, for `status` to report
 _current_raw = ""      # raw text of the command being handled (for the `answer` skill)
 _state = "running"
 _client = None
+_last_llm_ts = time.time()    # last real LLM activity, so keep-warm only fires on true idle
+_llm_lock = threading.Lock()  # serialize runner calls: a real command vs the keep-warm ping
 
 # --- fleet recon (Layer A): a passive roster of every Q on the class bus ----
 # We subscribe to ME193/q/+/cmd and ME193/q/+/status (wildcard), so we SEE every
@@ -340,7 +353,7 @@ def skill_bjorn_attack(args):
     # (The 0.8B pass-2 paraphrases the specifics away, so bjorn_attack is NOT an observation skill.)
     al = action.lower()
     if "brute" in al:
-        creds = bjorn.cracked(ip)
+        creds = bjorn.cracked(ip, port)
         return (f"Breached {ip}:{port} via {action} — cracked {creds}." if creds
                 else f"{action} on {ip}:{port} — no credentials recovered; the target held.")
     if "steal" in al:
@@ -404,8 +417,19 @@ def init_llm():
         # it unbound for pass-2 synthesis, and bind the grammar on a copy for the
         # pass-1 fallback.
         _llm_raw = _llm.get_client()
+        # Demo robustness (best effort): a wedged runner socket should RAISE, not hang
+        # the agent forever, and we never want silent retries multiplying latency. These
+        # are plain ChatOpenAI fields; if a brick build ignores a post-hoc set, the
+        # heartbeat thread is still the real liveness guarantee. get_client() returns the
+        # brick's own client, so this also covers _llm.chat() when it does take.
+        for attr, val in (("request_timeout", LLM_TIMEOUT_S), ("max_retries", 0)):
+            try:
+                setattr(_llm_raw, attr, val)
+            except Exception:
+                pass
         _llm_client = _llm_raw.bind(extra_body={"grammar": SKILL_GRAMMAR})
-        print("[llm] ready", flush=True)
+        print(f"[llm] ready (timeout {LLM_TIMEOUT_S:.0f}s, keep-warm {'on' if KEEPWARM else 'off'})",
+              flush=True)
     except Exception as e:
         print(f"[llm] init failed: {e}; interpret() is JSON-only", flush=True)
         _llm = _llm_raw = _llm_client = None
@@ -534,46 +558,50 @@ def _synthesize(raw: str, observations: list) -> str:
 # dispatch
 # ---------------------------------------------------------------------------
 def handle_command(raw: str):
-    global _current_raw
-    _current_raw = raw
-    set_action("interpreting")          # the LLM call can take several seconds
-    calls = interpret(raw)
-    if not calls:
+    # Hold _llm_lock for the whole command so the keep-warm pinger never calls the
+    # runner concurrently (it uses a non-blocking acquire and just skips while we work).
+    global _current_raw, _last_op
+    with _llm_lock:
+        _current_raw = raw
+        set_action("interpreting")          # the LLM call can take several seconds
+        calls = interpret(raw)
+        if not calls:
+            set_action("idle")
+            reply(f"could not interpret command: {raw[:80]!r}")
+            _mark_llm()
+            return
+        results = []
+        observations = []
+        for call in calls:
+            name = call.get("skill")
+            args = call.get("args", {}) or {}
+            fn = SKILLS.get(name)
+            if fn is None:
+                results.append(f"unknown skill {name!r}")
+                continue
+            try:
+                out = fn(args)
+                results.append(out)
+                if name in OBSERVATION_SKILLS:    # gathered data worth reasoning on
+                    observations.append(out)
+            except Exception as e:  # keep the app alive on a bad skill
+                results.append(f"{name} failed: {e}")
+        # PASS 2: if the plan gathered observations, reason over them and reply with
+        # the brief instead of the raw skill output. Only observation commands pay
+        # this second-pass latency; "write HI" and friends stay single-pass.
+        out = ""
+        if observations:
+            set_action("reasoning over recon")
+            brief = _synthesize(raw, observations)
+            if brief:
+                out = brief
+        if not out:
+            out = "; ".join(results)
+        if [c.get("skill") for c in calls] != ["status"]:   # a status query shouldn't overwrite the memory
+            _last_op = out[:120]
         set_action("idle")
-        reply(f"could not interpret command: {raw[:80]!r}")
-        return
-    results = []
-    observations = []
-    for call in calls:
-        name = call.get("skill")
-        args = call.get("args", {}) or {}
-        fn = SKILLS.get(name)
-        if fn is None:
-            results.append(f"unknown skill {name!r}")
-            continue
-        try:
-            out = fn(args)
-            results.append(out)
-            if name in OBSERVATION_SKILLS:    # gathered data worth reasoning on
-                observations.append(out)
-        except Exception as e:  # keep the app alive on a bad skill
-            results.append(f"{name} failed: {e}")
-    # PASS 2: if the plan gathered observations, reason over them and reply with
-    # the brief instead of the raw skill output. Only observation commands pay
-    # this second-pass latency; "write HI" and friends stay single-pass.
-    global _last_op
-    out = ""
-    if observations:
-        set_action("reasoning over recon")
-        brief = _synthesize(raw, observations)
-        if brief:
-            out = brief
-    if not out:
-        out = "; ".join(results)
-    if [c.get("skill") for c in calls] != ["status"]:   # a status query shouldn't overwrite the memory
-        _last_op = out[:120]
-    set_action("idle")
-    reply(out)
+        reply(out)
+        _mark_llm()
 
 
 def reply(text: str):
@@ -585,17 +613,31 @@ def reply(text: str):
 
 
 def set_action(action: str):
-    global _current_action
+    global _current_action, _action_since
+    if action != _current_action:
+        _action_since = time.time()
     _current_action = action
     publish_status()
 
 
 def publish_status():
     if _client is not None:
+        busy = _current_action != "idle"
         _client.publish(STATUS_TOPIC, json.dumps({
             "device": DEVICE_ID, "state": _state,
-            "current_action": _current_action, "ts": time.time(),
+            "current_action": _current_action,
+            # busy_s = how long the current action has been running, so an observer
+            # can tell "still thinking (42s)" from "hung" while the loop is in an LLM call.
+            "busy_s": round(time.time() - _action_since, 1) if busy else 0,
+            "ts": time.time(),
         }), retain=True)
+
+
+def _mark_llm():
+    """Timestamp the last real LLM activity so the keep-warm pinger only fires on
+    genuine idle (not right after a command)."""
+    global _last_llm_ts
+    _last_llm_ts = time.time()
 
 
 # ---------------------------------------------------------------------------
@@ -645,7 +687,7 @@ def on_message(client, userdata, msg):
             reply(f"rejected command ({status})")
             return
         print(f"[cmd] {inner[:120]}  (guard: {status})", flush=True)
-        _cmd_queue.put(inner)
+        _enqueue_command(inner)
 
 
 def make_client():
@@ -664,21 +706,86 @@ def make_client():
 # ---------------------------------------------------------------------------
 # main loop (single thread touches the matrix + state; MQTT only enqueues)
 # ---------------------------------------------------------------------------
-_last_status = 0.0
+def _enqueue_command(inner: str):
+    """Add a command, bounded. If the backlog is full the OLDEST is dropped so the
+    newest always lands -- we care about the latest intent, not a stale pile-up."""
+    try:
+        _cmd_queue.put_nowait(inner)
+    except queue.Full:
+        try:
+            _cmd_queue.get_nowait()          # drop the oldest to make room
+            _cmd_queue.put_nowait(inner)
+        except (queue.Empty, queue.Full):
+            pass
+        print("[cmd] backlog full; dropped the oldest queued command", flush=True)
+
+
+def _next_command():
+    """Drain the queue and return (newest_command, dropped_count). Draining to the
+    latest is the 'process only the latest / drop stale' rule: a burst fired while the
+    model was busy would otherwise queue minutes of work and go silent. Returns
+    (None, 0) when the queue is empty."""
+    latest, dropped = None, 0
+    while True:
+        try:
+            item = _cmd_queue.get_nowait()
+        except queue.Empty:
+            break
+        if latest is not None:
+            dropped += 1
+        latest = item
+    return latest, dropped
+
+
+def _heartbeat_loop():
+    """Publish status on a cadence independent of the (blocking) command loop, so an
+    observer always sees the board is alive and how long it's been thinking -- fast
+    while working, slow while idle. The single biggest 'is it dead?' fix."""
+    while _state == "running":
+        publish_status()
+        time.sleep(HEARTBEAT_BUSY_S if _current_action != "idle" else HEARTBEAT_IDLE_S)
+
+
+def _keepwarm_ping():
+    """Re-prime the pass-1 system-prompt KV prefix with a 1-token generation. Cheap when
+    the prefix is still cached; if it was evicted we pay the reprocess now (idle) instead
+    of on a demo command (the ~156 s cold path)."""
+    if _llm_raw is None:
+        return
+    from langchain_core.messages import HumanMessage, SystemMessage
+    _llm_raw.bind(max_tokens=1).invoke(
+        [SystemMessage(content=LLM_SYSTEM_PROMPT), HumanMessage(content="ping")])
+
+
+def _keepwarm_loop():
+    """When nothing has used the model for KEEPWARM_IDLE_S and no command is pending,
+    fire one keep-warm ping. Serialized against real commands via _llm_lock (non-blocking
+    acquire -> skip if a command holds it), so it never collides with live work."""
+    while _state == "running":
+        time.sleep(KEEPWARM_POLL_S)
+        if not KEEPWARM or _llm is None:
+            continue
+        if (_current_action == "idle" and _cmd_queue.empty()
+                and time.time() - _last_llm_ts >= KEEPWARM_IDLE_S):
+            if _llm_lock.acquire(blocking=False):
+                try:
+                    _keepwarm_ping()
+                    _mark_llm()
+                    print("[llm] keep-warm ping", flush=True)
+                except Exception as e:
+                    print(f"[llm] keep-warm failed: {e}", flush=True)
+                finally:
+                    _llm_lock.release()
 
 
 def loop():
-    global _last_status
-    try:
-        raw = _cmd_queue.get_nowait()
-    except queue.Empty:
-        raw = None
+    raw, dropped = _next_command()
+    if dropped:
+        note = f"dropped {dropped} stale queued command(s); running only the latest"
+        print(f"[cmd] {note}", flush=True)
+        reply(note)
     if raw is not None:
-        handle_command(raw)
-    now = time.monotonic()
-    if now - _last_status >= STATUS_INTERVAL:
-        publish_status()
-        _last_status = now
+        handle_command(raw)          # blocks on the LLM; heartbeat thread keeps status flowing
     time.sleep(0.02)
 
 
@@ -688,6 +795,10 @@ def main():
     if _llm_client is not None:
         threading.Thread(target=_warm_llm, daemon=True).start()
     _client = make_client()
+    # Status cadence + warmth run on their own threads so a blocking LLM call in the
+    # command loop can't silence the heartbeat or let the model go cold.
+    threading.Thread(target=_heartbeat_loop, daemon=True).start()
+    threading.Thread(target=_keepwarm_loop, daemon=True).start()
     print(f"[final-q] up as {DEVICE_ID}; cmd={CMD_TOPIC} status={STATUS_TOPIC}")
     if App is not None:
         App.run(user_loop=loop)

@@ -118,11 +118,14 @@
     if(role!=="sys"){var t=document.createElement("div");t.className="ts";t.textContent=fmtTime(ts);wrap.appendChild(t);}
     logEl.appendChild(wrap);var m=logEl.parentElement;m.scrollTop=m.scrollHeight;
   }
-  function setThinking(action){
+  function setThinking(action,busy){
     if(!action||action==="idle"){thinkEl.innerHTML="";return;}
+    // busy = seconds the board has been on this action (from the status heartbeat), so a
+    // long reasoning pass reads "Q is …  47s" and ticking rather than looking frozen/dead.
+    var label="Q is "+action+"…"+((busy&&busy>=3)?("  "+Math.round(busy)+"s"):"");
     thinkEl.innerHTML="";var s=document.createElement("span");
     var p=document.createElement("span");p.className="pulse";s.appendChild(p);
-    var txt=document.createElement("span");txt.textContent="Q is "+action+"…";s.appendChild(txt);thinkEl.appendChild(s);
+    var txt=document.createElement("span");txt.textContent=label;s.appendChild(txt);thinkEl.appendChild(s);
   }
   function setConn(state){
     dot.className="dot"+(state==="on"?" on":state==="err"?" err":"");
@@ -148,7 +151,8 @@
       if(!data){addMsg("q",txt);return;}
       if("reply" in data){setThinking(null);addMsg("q",String(data.reply),data.ts);return;}
       var act=data.current_action;
-      if(act&&act!==lastAction){lastAction=act;setThinking(act);}
+      // Refresh on every heartbeat (not only on action change) so the elapsed seconds tick.
+      if(act){lastAction=act;setThinking(act,data.busy_s);}
     });
   }
   function send(){

@@ -62,6 +62,7 @@ main{flex:1;display:flex;min-height:0}
 .msg.q.win .bubble{border-color:var(--loot)}
 .thinking{align-self:flex-start;display:flex;align-items:center;gap:9px;color:var(--think);
   font:500 13px var(--mono);padding:4px 6px}
+.thinking .secs{opacity:.7;font-variant-numeric:tabular-nums}
 .spin{width:13px;height:13px;border:2px solid var(--think);border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .empty{margin:auto;text-align:center;color:var(--dim);max-width:420px;padding:20px}
@@ -220,10 +221,13 @@ svg{width:100%;height:100%;display:block}
   function showThinking(label){
     clearEmpty();
     if(!thinkingEl){thinkingEl=document.createElement("div");thinkingEl.className="thinking";
-      thinkingEl.innerHTML='<span class="spin"></span><span class="t"></span>';msgsEl.appendChild(thinkingEl);}
+      thinkingEl.innerHTML='<span class="spin"></span><span class="t"></span><span class="secs"></span>';msgsEl.appendChild(thinkingEl);}
     thinkingEl.querySelector(".t").textContent="Q is "+label;
     msgsEl.scrollTop=msgsEl.scrollHeight;
   }
+  // Update ONLY the elapsed-seconds counter from a status heartbeat -- never re-runs the
+  // action animations/log. So a long LLM pass visibly ticks instead of looking hung.
+  function tickThinking(busy){if(thinkingEl){var e=thinkingEl.querySelector(".secs");if(e)e.textContent=(busy&&busy>=3)?("  "+Math.round(busy)+"s"):"";}}
   function clearThinking(){if(thinkingEl){thinkingEl.remove();thinkingEl=null;}}
 
   /* =========================================================== TECH log */
@@ -358,7 +362,8 @@ svg{width:100%;height:100%;display:block}
       if(topic===cmdTopic){record("cmd",txt);if(live)handleCmd(txt);return;}
       if(topic!==statusTopic)return;var data=null;try{data=JSON.parse(txt);}catch(e){}if(!data)return;
       if("reply" in data){var r=String(data.reply);record("reply",r);if(live)handleReply(r,data.ts);lastAction="";return;}
-      var act=data.current_action;if(act&&act!==lastAction){lastAction=act;if(act==="idle")return;record("act",act);if(live)handleAction(act,data.ts);}});}
+      var act=data.current_action;if(act&&act!==lastAction){lastAction=act;if(act==="idle")return;record("act",act);if(live)handleAction(act,data.ts);}
+      if(live&&act&&act!=="idle"&&data.busy_s!=null)tickThinking(data.busy_s);});}
   function publishCmd(t){if(client&&t){try{client.publish(cmdTopic,t);}catch(e){}}}
 
   /* =========================================================== demo runner */

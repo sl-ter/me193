@@ -91,9 +91,10 @@ def credentials() -> str:
         return f"(could not read credentials: {e})"
 
 
-def cracked(ip: str = "") -> str:
-    """Cracked creds as 'user:pass on ip:port' (optionally filtered by ip).
-    Parses the /list_credentials HTML table (cols: MAC, IP, Host, User, Pass, Port)."""
+def cracked(ip: str = "", port: str = "") -> str:
+    """Cracked creds as 'user:pass on ip:port', filtered by ip AND port. Port matters:
+    multiple services can share one IP (e.g. :22/:2201/:2202), so an IP-only match would
+    wrongly report a different port's crack. Cols: MAC, IP, Host, User, Pass, Port."""
     try:
         html = _get("/list_credentials")
     except (urllib.error.URLError, OSError):
@@ -104,6 +105,8 @@ def cracked(ip: str = "") -> str:
                  for c in re.findall(r"<td>(.*?)</td>", tr, re.S)]
         if len(cells) >= 6 and cells[3] and cells[4]:
             if ip and cells[1] != ip:
+                continue
+            if port and cells[5] != str(port):
                 continue
             lines.append(f"{cells[3]}:{cells[4]} on {cells[1]}:{cells[5]}")
     return "; ".join(dict.fromkeys(lines))      # dedupe, keep order
@@ -120,8 +123,9 @@ def _leaf_files(node, acc):
             acc.append((node["name"], node.get("path", "")))
 
 
-def loot(ip: str = "") -> str:
-    """Names of exfiltrated files via /list_files (optionally filtered by ip in path)."""
+def loot(ip: str = "", port: str = "") -> str:
+    """Names of exfiltrated files via /list_files (filtered by ip in path). The stolen-file
+    tree is keyed by mac_ip (not port), so `port` is accepted for call symmetry but not used."""
     try:
         data = json.loads(_get("/list_files"))
     except (ValueError, json.JSONDecodeError, urllib.error.URLError, OSError):

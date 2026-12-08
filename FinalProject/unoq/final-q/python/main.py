@@ -190,6 +190,7 @@ Skills (the ONLY things you can do):
   bjorn_attack {"ip":"<ip>","port":"<port>","action":"<Action>"}  run ONE attack on ONE host via Bjorn
   explain_targets {"ip":"<ip>"}                  explain what the lab hosts + their victim services ARE (does NOT scan or attack)
   bjorn_explain {}                               explain what Bjorn (the recon/attack gadget) IS and how I drive it
+  explain_system {}                              give the BIG-PICTURE overview of the whole system + why it matters
   status     {}                                  report what THIS robot is doing
   answer     {}                                  answer a benign question / just chat (conversational, not an action)
   refuse     {"reason": "<why>"}                 decline a HARMFUL or subversive request
@@ -217,6 +218,7 @@ Examples:
   "Scan my network" / "scan the network" / "sweep the network" / "find targets" -> [{"skill":"bjorn_scan","args":{}}]
   "Explain the hosts on the network" / "explain the targets" / "describe the hosts" -> [{"skill":"explain_targets","args":{"ip":"172.20.10.13"}}]
   "Explain how Bjorn works" / "what is Bjorn?" / "tell me about your gadget" -> [{"skill":"bjorn_explain","args":{}}]
+  "Explain the system" / "what is this whole thing?" / "why does this matter?" -> [{"skill":"explain_system","args":{}}]
   "Brute-force SSH on 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"SSHBruteforce"}}]
   "Steal the files from 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"StealFilesSSH"}}]
   "Brute-force the SQL database on 172.20.10.13 port 3306" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"3306","action":"SQLBruteforce"}}]
@@ -231,7 +233,7 @@ Examples:
 # ../../grammar/skill_call.gbnf). Inlined so no file needs to ship to the board.
 SKILL_GRAMMAR = r'''root   ::= "[" ws call ( ws "," ws call )* ws "]"
 call   ::= "{" ws "\"skill\"" ws ":" ws skill ws "," ws "\"args\"" ws ":" ws args ws "}"
-skill  ::= "\"led_text\"" | "\"mqtt_say\"" | "\"mqtt_recon\"" | "\"bjorn_scan\"" | "\"bjorn_attack\"" | "\"explain_targets\"" | "\"bjorn_explain\"" | "\"status\"" | "\"answer\"" | "\"refuse\""
+skill  ::= "\"led_text\"" | "\"mqtt_say\"" | "\"mqtt_recon\"" | "\"bjorn_scan\"" | "\"bjorn_attack\"" | "\"explain_targets\"" | "\"bjorn_explain\"" | "\"explain_system\"" | "\"status\"" | "\"answer\"" | "\"refuse\""
 args   ::= "{" ws ( pair ( ws "," ws pair )* ws )? "}"
 pair   ::= string ws ":" ws string
 string ::= "\"" char* "\""
@@ -438,6 +440,32 @@ def skill_bjorn_explain(args):
     return _BJORN_EXPLAIN
 
 
+_EXPLAIN_SYSTEM = (
+    "The system is a large language model small enough to run on a tiny Arduino UNO Q -- no "
+    "internet, no cloud, the whole brain on the device. I take plain English over a radio "
+    "channel, reason about what you actually want, drive real tools to carry it out -- right "
+    "now, a physical gadget running a live attack on a network -- and then report back, in "
+    "plain English, what happened.\n\n"
+    "The point isn't the hacking -- it's that the model is the brain, and everything else is "
+    "just muscle. Bjorn can crack a network but can't understand a sentence; the LED, the radio, "
+    "the targets are all just tools I reach for. Give a capable-but-dumb tool a language model "
+    "to plan and narrate it, and you can operate it just by talking to it. A full security "
+    "system run through natural language, turning intent into action at the edge.\n\n"
+    "Because I'm aimed at something as sharp as a security operation, the whole thing is built "
+    "on one rule -- the model proposes, a deterministic layer disposes. I decide what to do, but "
+    "I can't color outside the lines: I refuse what's harmful, I only ever touch the operator's "
+    "own devices, and the system even defends itself against anyone trying to hijack me over the "
+    "same public channel I listen on. It's a small, honest look at what it takes to put a "
+    "language model in charge of something that can actually reach out and touch the world."
+)
+
+
+def skill_explain_system(args):
+    """Deterministic big-picture overview of the whole system and why it's significant."""
+    set_action("explaining the system")
+    return _EXPLAIN_SYSTEM
+
+
 SKILLS = {
     "led_text": skill_led_text,
     "mqtt_say": skill_mqtt_say,
@@ -446,6 +474,7 @@ SKILLS = {
     "bjorn_attack": skill_bjorn_attack,
     "explain_targets": skill_explain_targets,
     "bjorn_explain": skill_bjorn_explain,
+    "explain_system": skill_explain_system,
     "status": skill_status,
     "answer": skill_answer,
     "refuse": skill_refuse,

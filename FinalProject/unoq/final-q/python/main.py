@@ -213,8 +213,8 @@ Examples:
      [{"skill":"led_text","args":{"text":"GO"}},{"skill":"mqtt_say","args":{"topic":"ME193/x","message":"done"}}]
   "What are you doing?" -> [{"skill":"status","args":{}}]
   "Scan the fleet" / "Who else is online?" / "any other robots?" -> [{"skill":"mqtt_recon","args":{}}]
-  "Scan my network" / "scan the network" / "what hosts are on the network?" / "find targets" -> [{"skill":"bjorn_scan","args":{}}]
-  "Explain the targets on 172.20.10.13" / "what are these hosts?" / "describe the targets" -> [{"skill":"explain_targets","args":{"ip":"172.20.10.13"}}]
+  "Scan my network" / "scan the network" / "sweep the network" / "find targets" -> [{"skill":"bjorn_scan","args":{}}]
+  "Explain the hosts on the network" / "explain the targets" / "describe the hosts" -> [{"skill":"explain_targets","args":{"ip":"172.20.10.13"}}]
   "Brute-force SSH on 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"SSHBruteforce"}}]
   "Steal the files from 172.20.10.13" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"22","action":"StealFilesSSH"}}]
   "Brute-force the SQL database on 172.20.10.13 port 3306" -> [{"skill":"bjorn_attack","args":{"ip":"172.20.10.13","port":"3306","action":"SQLBruteforce"}}]
@@ -378,30 +378,36 @@ def skill_bjorn_attack(args):
 # Known lab layout for explain_targets (the operator's sanctioned rig). Facts, not an
 # LLM paraphrase, so the brief never garbles the way a 0.8B retelling would.
 _LAB_HOSTS = [
-    ("172.20.10.1",  "the iPhone hotspot's gateway"),
+    ("172.20.10.1",  "the iPhone's isolated hotspot network"),
     ("172.20.10.2",  "me, the UNO Q -- the operator's brain"),
     ("172.20.10.3",  "Bjorn, my Raspberry Pi recon-and-attack gadget"),
-    ("172.20.10.13", "the lab target -- a laptop running deliberately-weak services"),
+    ("172.20.10.13", "a laptop running four simulated victim services for targeting"),
 ]
 _LAB_VICTIMS = [
-    ("22",   "SSH remote login, wide open (admin:admin)",             "falls -- I crack it, then steal its files"),
-    ("2201", "SSH hardened to key-only (password login off)",         "holds -- the same brute force gets nothing"),
-    ("3306", "a MySQL database with weak credentials (admin:admin)",  "falls -- I crack it, then steal its records"),
-    ("445",  "an SMB file share with weak credentials (admin:admin)", "falls -- I crack it, then exfiltrate its files"),
+    ("22",   "SSH, the standard remote-login service for a Linux box. It allows password "
+             "logins and the password is weak, so I brute-force my way in and steal its files."),
+    ("2201", "the same SSH service, but hardened: password login is turned off, so only a "
+             "cryptographic key gets in. My identical brute force gets nothing -- this one "
+             "models the defensive fix to the first break-in."),
+    ("3306", "MySQL, a database server where an application keeps its users and records. Its "
+             "login is weak, so I crack it and pull the customer records straight out of the database."),
+    ("445",  "SMB, the Windows file-sharing protocol behind shared network drives. The share "
+             "has a weak login, so I crack it and exfiltrate the files off it."),
 ]
 
 
 def skill_explain_targets(args):
     """Deterministic plain-English brief of the lab network + each victim service.
     Facts, not an LLM paraphrase, so it stays accurate on demo day. Does NOT scan."""
-    set_action("explaining the targets")
+    set_action("explaining the hosts")
     ip = str(args.get("ip", "")).strip() or "172.20.10.13"
-    lines = ["Here's the lab network as I see it:"]
+    lines = ["Here's the network as I see it:"]
     for host, desc in _LAB_HOSTS:
         lines.append(f"  {host} -- {desc}")
-    lines.append(f"On the target {ip}, each open port is a deliberately-weak victim:")
-    for port, what, outcome in _LAB_VICTIMS:
-        lines.append(f"  :{port} -- {what}; {outcome}.")
+    lines.append(f"Each open port on {ip} is a simulated victim -- a different kind of "
+                 "system you'd find on a real network:")
+    for port, desc in _LAB_VICTIMS:
+        lines.append(f"  :{port} -- {desc}")
     return "\n".join(lines)
 
 
@@ -615,6 +621,7 @@ def handle_command(raw: str):
             reply(f"could not interpret command: {raw[:80]!r}")
             _mark_llm()
             return
+        publish_decision(calls)          # reveal the model's parsed skill-calls (tech log)
         results = []
         observations = []
         for call in calls:
@@ -655,6 +662,17 @@ def reply(text: str):
         _client.publish(STATUS_TOPIC, json.dumps({"device": DEVICE_ID, "reply": text,
                                                    "ts": time.time()}))
     print(f"[reply] {text}")
+
+
+def publish_decision(calls):
+    """Reveal the model's parsed skill-calls (the 'under the hood' decision) over the
+    status topic, so an observer sees what the tiny LLM actually chose, not just the brief."""
+    if _client is not None:
+        try:
+            _client.publish(STATUS_TOPIC, json.dumps(
+                {"device": DEVICE_ID, "decision": json.dumps(calls), "ts": time.time()}))
+        except (TypeError, ValueError):
+            pass
 
 
 def set_action(action: str):

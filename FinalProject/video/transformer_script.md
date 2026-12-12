@@ -61,4 +61,4 @@ re-times to whatever you record.
 ## Notes for Sam
 - Everything here matches the "How the model actually turns a sentence into an action" section already in the Notion doc, so the video and the writeup tell the same story.
 - If you want it shorter (closer to 2:30), the easiest cut is `t2_embeddings` down to two sentences.
-- Record each line as `voice/<id>.wav` (e.g. `voice/t3_attention.wav`); I'll wire the build so the animation re-times to your audio, same as the IntentPipeline video.
+- **Adding your voiceover:** the animation is already built and timed to the section estimates above, so read at a natural pace and it should line up. Record either one continuous track (`voice/narration.wav`) or one clip per section. I mux it onto the silent `transformer.mp4` with ffmpeg and nudge any section hold (the `self.hold(...)` values / the `PACE` constant) that drifts, then re-render. Tell me when a recording's ready.

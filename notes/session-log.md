@@ -1121,9 +1121,12 @@ built them with **Manim** (ManimCE 0.22, Python 3.13 venv under `FinalProject/vi
   grammar-constrained skill-calls → deterministic layer *disposes* → tools fan out (LED / Bjorn / MQTT) →
   `:22` BREACHED vs `:2201` HELD → brief back → "model is the brain, everything else is a tool" thesis.
   Dark/slate + mono theme to match `demo/index.html`.
-- **Video 2 — transformer explainer SCRIPTED, not yet built:** narration drafted in
-  `FinalProject/video/transformer_script.md` (~3 min, Sam's voice: tokens → embeddings → attention →
-  next-token predict → grammar-grounding). Awaiting Sam's OK on the script, then render to `transformer.mp4`.
+- **Video 2 — transformer explainer BUILT (silent):** `FinalProject/video/transformer.py` →
+  `transformer.mp4` (1920×1080, 60 fps, 2:57). Seven beats: tokens → embeddings (vector + 2-D
+  meaning-space) → attention (SSH pulled out of the row, weighted fan + heatmap + layer stack) →
+  next-token prediction (prob bars) → grammar-grounding (GBNF greys illegal tokens → valid skill-call,
+  "model proposes / layer disposes") → pipeline recap. Holds scaled by a `PACE` constant to match the
+  ~3-min script. Still needs Sam's voice-over recorded + muxed (see `transformer_script.md`).
 - **Rendered mp4s + `media/` + `.venv` gitignored** (`FinalProject/video/.gitignore`); source `.py` +
   scripts are the committed masters. See `FinalProject/video/README.md`.
 - **Doc (vault `Notion Bjorn Uno Q Documentation.md`):** Reflections stub replaced with the 4 standard

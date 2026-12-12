@@ -1,0 +1,7 @@
+# Manim virtualenv (not relocatable; rebuild locally — see README)
+.venv/
+# Manim render tree + caches (large binaries; final mp4s live in the repo root of this folder)
+media/
+__pycache__/
+*.pyc
+*.mp4

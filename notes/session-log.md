@@ -1109,3 +1109,25 @@ Goal: more ways to show Bjorn (SSH + SQL + SMB), all driven by plain English thr
   a command fired before the model warms can wedge the single-threaded loop ~180–230s (past the 150s
   best-effort timeout, which the brick ignores). Warm the model first (wait for `[llm] warmed up`).
 - Not committed yet (setup/teardown, main.py prompt+steal-brief, bjorn.py cracked+loot, demo/index.html).
+
+## Final-project videos (Manim) + doc polish — 2026-12-11
+
+Post-demo documentation pass. The two writeup videos the assignment requires were missing;
+built them with **Manim** (ManimCE 0.22, Python 3.13 venv under `FinalProject/video/`, per Sam's
+"use 3Blue1Brown's tool" ask). `brew install cairo pango` was needed; LaTeX-free (Pango text).
+
+- **Video 1 — system overview DONE:** `FinalProject/video/system_overview.py` → `system_overview.mp4`
+  (1920×1080, 60 fps, ~52 s, no voice-over). Walks command-in-over-MQTT → UNO Q brain → LLM *proposes*
+  grammar-constrained skill-calls → deterministic layer *disposes* → tools fan out (LED / Bjorn / MQTT) →
+  `:22` BREACHED vs `:2201` HELD → brief back → "model is the brain, everything else is a tool" thesis.
+  Dark/slate + mono theme to match `demo/index.html`.
+- **Video 2 — transformer explainer SCRIPTED, not yet built:** narration drafted in
+  `FinalProject/video/transformer_script.md` (~3 min, Sam's voice: tokens → embeddings → attention →
+  next-token predict → grammar-grounding). Awaiting Sam's OK on the script, then render to `transformer.mp4`.
+- **Rendered mp4s + `media/` + `.venv` gitignored** (`FinalProject/video/.gitignore`); source `.py` +
+  scripts are the committed masters. See `FinalProject/video/README.md`.
+- **Doc (vault `Notion Bjorn Uno Q Documentation.md`):** Reflections stub replaced with the 4 standard
+  questions + factual bullets (Sam writes the prose); both video placeholders updated to real status.
+- **Earlier this session:** demo walkthrough bug fixed (scan now precedes explain-hosts) — commit `cbe86dd`,
+  fast-forwarded to `main` (Pages republished). Both branches at `cbe86dd`.
+- Not committed yet: `FinalProject/video/` (new), this log entry.

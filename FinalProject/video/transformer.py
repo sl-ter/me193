@@ -2,7 +2,7 @@
 Video 2 — "How the transformer works" (~3 min, WITH Sam's voiceover).
 
 ME193 final, Bjorn x UNO Q. Built with Manim (ManimCE). LaTeX-free (Pango text).
-Section timings track transformer_script.md so recorded narration lines up.
+Section timings track the narration script (kept privately in Sam's vault) so recorded narration lines up.
 
 Render:
     .venv/bin/python -m manim -qh -o transformer.mp4 transformer.py Transformer   # 1080p final

@@ -7,7 +7,7 @@ The two writeup videos for the Bjorn × UNO Q final, built with **Manim**
 | File | Covers | Length | Voiceover |
 |---|---|---|---|
 | `system_overview.py` → `system_overview.mp4` | how the whole system works (command → LLM → skills → tools → brief back) | ~52 s | none (per assignment) |
-| `transformer.py` → `transformer.mp4` | how the transformer turns a sentence into an action | 2–4 min | Sam's (see `transformer_script.md`) |
+| `transformer.py` → `transformer.mp4` | how the transformer turns a sentence into an action | 2–4 min | Sam's (narration script kept privately in the vault) |
 
 Rendered `.mp4`s and the `media/` tree are gitignored (large binaries); the
 source `.py` + scripts are the committed, reproducible masters. Upload the

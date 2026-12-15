@@ -383,8 +383,8 @@ def skill_bjorn_attack(args):
 # LLM paraphrase, so the brief never garbles the way a 0.8B retelling would.
 _LAB_HOSTS = [
     ("172.20.10.1",  "the iPhone's isolated hotspot network"),
-    ("172.20.10.2",  "me, the UNO Q -- the operator's brain"),
-    ("172.20.10.3",  "Bjorn, my Raspberry Pi recon-and-attack gadget"),
+    ("172.20.10.2",  "Bjorn, my Raspberry Pi recon-and-attack gadget"),
+    ("172.20.10.3",  "me, the UNO Q -- the operator's brain"),
     ("172.20.10.13", "a laptop running four simulated victim services for targeting"),
 ]
 _LAB_VICTIMS = [

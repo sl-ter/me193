@@ -29,8 +29,8 @@ import urllib.error
 import urllib.request
 
 # NB: the app runs in a container that can't resolve mDNS 'bjorn.local', so default
-# to Bjorn's hotspot IP. It's DHCP-assigned (currently .3); override with BJORN_URL.
-BJORN_URL = os.environ.get("BJORN_URL", "http://172.20.10.3:8000").rstrip("/")
+# to Bjorn's hotspot IP. It's DHCP-assigned (currently .2); override with BJORN_URL.
+BJORN_URL = os.environ.get("BJORN_URL", "http://172.20.10.2:8000").rstrip("/")
 TIMEOUT = float(os.environ.get("BJORN_TIMEOUT", "15"))
 
 

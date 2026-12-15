@@ -21,3 +21,10 @@ __pycache__/
 # PingPong: MediaPipe pose model, downloaded automatically by vision.py
 /PingPong/models/
 .pytest_cache/
+
+# MuJoCoHPC: job output fetched from the Tufts cluster, and the command logs
+/MuJoCoHPC/runs/
+/MuJoCoHPC/logs/
+/MuJoCoHPC/results/
+# MuJoCoHPC: laptop venv for onshape-to-robot (the kit's README expects it at ../.venv from 09_onshape_robot)
+/MuJoCoHPC/.venv/

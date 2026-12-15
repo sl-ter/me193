@@ -369,28 +369,53 @@ svg{width:100%;height:100%;display:block}
   // The eye mirrors the Q's real status heartbeats (idle / thinking / scanning / active) via
   // setStatus("q",...). The Bjorn card is a stylized readout off the same feed, not a mirror
   // of Bjorn's own http web screen (unreachable from this https page / off the hotspot).
-  var EYE_ROWS=8,EYE_COLS=13,eyeCells=[],eyeMode="idle",eyeOpen=1,eyePupilX=0,
-      blinkIdx=-1,sinceBlink=0,BLINK=[0.68,0.34,0.12,0.12,0.34,0.68,1];
-  function eyeColor(m){if(m==="think")return{c:COLORS.think,dim:0.26};if(m==="scan")return{c:COLORS.scan,dim:0.26};
-    if(m==="idle")return{c:COLORS.accent,dim:0.15};return{c:COLORS.accent,dim:0.22};}
+  // Faithful port of matrix_eye.py (the Q's real 8x13 LED-matrix face): same constants, same
+  // shape maths, same brightness levels. The matrix is monochrome -- brightness 0-7 maps to
+  // opacity and the colour NEVER changes between states. Two states the status feed can tell
+  // apart: warm+idle = an eye that looks around and blinks; handling a command = the pupil
+  // becomes a spinning 3-dot loader (SPIN_SPD/2 rev/s) over a faint eye outline.
+  var EYE_ROWS=8,EYE_COLS=13,ECX=6,ECY=3.5,ERX=6.5,ERY=3.9,ESHAPE=1.6,EPUP=2.1,EGAZE=3.0,
+      E_SCLERA=1,E_RIM=4,E_PUPIL=7,E_RIMT=0.70,E_LASHN=3,E_LASHL=1,
+      E_SPINN=3,E_SPINDOT=0.9,E_SPINRX=1.5,E_SPINRY=2.1,E_SPINSPD=1.5;
+  var eyeCells=[],eyeMode="idle";
+  function eblank(){var g=[];for(var y=0;y<EYE_ROWS;y++){g[y]=[];for(var x=0;x<EYE_COLS;x++)g[y][x]=0;}return g;}
+  function elashes(f){var top=Math.max(0,Math.round(ECY-ERY)-1),bot=Math.min(EYE_ROWS-1,Math.round(ECY+ERY)+1);
+    for(var i=0;i<E_LASHN;i++){var x=Math.round(ECX+(i-(E_LASHN-1)/2)*2.4);if(x<0||x>=EYE_COLS)continue;
+      for(var L=0;L<E_LASHL;L++){if(top-L>=0)f[top-L][x]=E_RIM;if(bot+L<EYE_ROWS)f[bot+L][x]=E_RIM;}}}
+  function eyeFrame(gaze,open){var f=eblank(),y,x,d;
+    if(open<0.3){var r=Math.round(ECY);for(x=2;x<EYE_COLS-2;x++)f[r][x]=E_RIM;return f;}   // blink: a lid line
+    var ry=Math.max(0.7,ERY*open);
+    for(y=0;y<EYE_ROWS;y++)for(x=0;x<EYE_COLS;x++){d=Math.pow(Math.abs((x-ECX)/ERX),ESHAPE)+Math.pow(Math.abs((y-ECY)/ry),ESHAPE);
+      if(d<=1)f[y][x]=(d>=E_RIMT)?E_RIM:E_SCLERA;}
+    var px=ECX+gaze*EGAZE,py=ECY;                                                           // round pupil, slides with gaze
+    for(y=0;y<EYE_ROWS;y++)for(x=0;x<EYE_COLS;x++){d=Math.pow(Math.abs((x-ECX)/ERX),ESHAPE)+Math.pow(Math.abs((y-ECY)/ry),ESHAPE);
+      if(d<=1&&Math.hypot(x-px,y-py)<=EPUP)f[y][x]=E_PUPIL;}
+    if(open>0.6)elashes(f);return f;}
+  function thinkFrame(angle){var f=eblank(),y,x,d,k,a,dx,dy;                                 // spinner over faint outline
+    for(y=0;y<EYE_ROWS;y++)for(x=0;x<EYE_COLS;x++){d=Math.pow(Math.abs((x-ECX)/ERX),ESHAPE)+Math.pow(Math.abs((y-ECY)/ERY),ESHAPE);
+      if(d>=E_RIMT&&d<=1)f[y][x]=Math.max(1,E_RIM-1);}
+    for(k=0;k<E_SPINN;k++){a=angle+k*(2*Math.PI/E_SPINN);dx=ECX+E_SPINRX*Math.cos(a);dy=ECY+E_SPINRY*Math.sin(a);
+      for(y=0;y<EYE_ROWS;y++)for(x=0;x<EYE_COLS;x++)if(Math.hypot(x-dx,y-dy)<=E_SPINDOT)f[y][x]=E_PUPIL;}
+    return f;}
   function buildEyePanel(){var sv=$("eyeSvg");if(!sv)return;var cell=10,g=1.6,W=EYE_COLS*cell,H=EYE_ROWS*cell;
     sv.setAttribute("viewBox","0 0 "+W+" "+H);sv.innerHTML="";eyeCells=[];
     for(var y=0;y<EYE_ROWS;y++){eyeCells[y]=[];for(var x=0;x<EYE_COLS;x++){
-      var r=el("rect",{x:x*cell+g/2,y:y*cell+g/2,width:cell-g,height:cell-g,rx:1.6,fill:"#20242c"});
-      sv.appendChild(r);eyeCells[y][x]=r;}}renderEye();}
-  function renderEye(){if(!eyeCells.length)return;var ec=eyeColor(eyeMode),open=Math.max(0.1,eyeOpen),
-      CX=6+eyePupilX,CY=3.5,RX=6.5,RY=3.9*open,SH=1.6,PR=2.1;
-    for(var y=0;y<EYE_ROWS;y++)for(var x=0;x<EYE_COLS;x++){
-      var d=Math.pow(Math.abs((x-CX)/RX),SH)+Math.pow(Math.abs((y-CY)/RY),SH),cl="#20242c",op=1;
-      if(d<=1){if(Math.hypot(x-CX,y-CY)<=PR){cl=ec.c;op=1;}else{cl=ec.c;op=(d>=0.7)?0.5:ec.dim;}}
-      var e=eyeCells[y][x];e.setAttribute("fill",cl);e.setAttribute("opacity",op);}}
-  setInterval(function(){
-    if(eyeMode==="think"||eyeMode==="scan")eyePupilX=Math.round(Math.sin(Date.now()/430)*2);else eyePupilX=0;
-    if(blinkIdx>=0){eyeOpen=BLINK[blinkIdx++];if(blinkIdx>=BLINK.length){blinkIdx=-1;eyeOpen=1;}}
-    else{sinceBlink++;if(sinceBlink>((eyeMode==="idle")?22:34)+Math.round(Math.random()*18)){sinceBlink=0;blinkIdx=0;}}
-    renderEye();},110);
-  function setEye(text,color){eyeMode=(color===COLORS.think)?"think":(color===COLORS.scan)?"scan":(color===COLORS.dim)?"idle":"active";
-    var l=$("eyeState");if(l)l.textContent=text||eyeMode;}
+      var r=el("rect",{x:x*cell+g/2,y:y*cell+g/2,width:cell-g,height:cell-g,rx:1.6,fill:"#161a20",opacity:1});
+      sv.appendChild(r);eyeCells[y][x]=r;}}}
+  function paintEye(f){if(!eyeCells.length)return;for(var y=0;y<EYE_ROWS;y++)for(var x=0;x<EYE_COLS;x++){
+    var b=f[y][x],e=eyeCells[y][x];
+    if(b>0){e.setAttribute("fill",COLORS.accent);e.setAttribute("opacity",(b/E_PUPIL).toFixed(3));}
+    else{e.setAttribute("fill","#161a20");e.setAttribute("opacity","1");}}}
+  var eyeT0=Date.now(),gazeCur=0,gazeTgt=0,gazeNext=0,nextBlink=Date.now()+2500,blinkStart=0;
+  setInterval(function(){var now=Date.now();
+    if(eyeMode==="think"){paintEye(thinkFrame(((now-eyeT0)/1000)*2*Math.PI*(E_SPINSPD/2)));return;}
+    var open=1;                                                                             // warm+idle: look around + blink
+    if(blinkStart){var bp=(now-blinkStart)/260;if(bp>=1){blinkStart=0;open=1;}else{open=bp<0.5?(1-bp*1.9):(0.05+(bp-0.5)*1.9);}}
+    else if(now>=nextBlink){blinkStart=now;nextBlink=now+3200+Math.random()*3000;}
+    if(now>=gazeNext){gazeTgt=(Math.random()*2-1)*0.9;gazeNext=now+700+Math.random()*1800;}
+    gazeCur+=(gazeTgt-gazeCur)*0.14;
+    paintEye(eyeFrame(gazeCur,open));},70);
+  function setEye(text,color){eyeMode=(color===COLORS.dim)?"idle":"think";var l=$("eyeState");if(l)l.textContent=text||eyeMode;}
   var bjHelmG=null;
   function buildBjorn(){var sv=$("bjHelm");if(!sv)return;sv.setAttribute("viewBox","-24 -20 48 42");sv.innerHTML="";
     var g=el("g",{});drawViking(g,COLORS.dim);sv.appendChild(g);bjHelmG=g;}

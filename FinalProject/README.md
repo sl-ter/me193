@@ -8,9 +8,10 @@ offensive gadget (**Bjorn**, a Pi Zero) through recon → break-in → loot, the
 back in English.
 
 Three devices, nothing else: **the Q** (the natural-language brain), **Bjorn** (the
-offensive tool the Q drives over USB), and **a laptop** (the console *and* the consenting
-victim). The attack runs over a phone hotspot that holds only those devices — so it stays
-scoped to gear the operator owns, off any production network.
+offensive tool the Q drives over the hotspot), and **a laptop** (the console *and* the
+consenting victim). The attack runs over a phone hotspot that holds only those devices — so
+it stays scoped to gear the operator owns, off any production network. (Code deploys to the
+Q over USB, so development doesn't depend on the hotspot.)
 
 > **Rules of engagement:** targets are the operator's own devices only (and classmates' Qs
 > *with opt-in* for the MQTT demo). Never the Tufts network or any non-consenting host. The
@@ -32,8 +33,11 @@ English command ─MQTT→ Q's LLM ─(two-pass)→ skills / drive Bjorn ─→ 
 - **Layer A (red/blue over MQTT):** `mqtt_recon` passively watches the whole `ME193/q/+/` bus
   (sees every Q, acts only on its own `cmd`); a **signed-command guard** (HMAC + nonce +
   timestamp) drops forged/replayed "takeover" commands.
-- **Layer C (Bjorn, the centerpiece):** the Q drives Bjorn's API over USB to scan / brute-force /
-  exfil the laptop over the hotspot, then turns Bjorn's `netkb` + loot into a brief.
+- **Layer C (Bjorn, the centerpiece):** the Q drives Bjorn's web API (`BJORN_URL`, http on
+  `:8000`) over the hotspot to scan / brute-force / exfil the laptop, then turns Bjorn's
+  `netkb` + loot into a brief. The laptop runs a defense gradient on one IP — weak SSH `:22`
+  falls, key-only SSH `:2201` holds, plus a weak MySQL and SMB — so identical attacks land or
+  fail on config alone.
 
 ## Web console
 
@@ -42,19 +46,29 @@ served via GitHub Pages:
 
 **https://sl-ter.github.io/me193/FinalProject/console/**
 
-(Needs `final-q` running on the board. Source: `console/index.html`.)
+The narrated demo (C2 map + a one-click-per-step walkthrough, with a live LED-eye and Bjorn
+panel) is at **https://sl-ter.github.io/me193/FinalProject/demo/**.
+
+(Both need `final-q` running on the board. Source: `console/index.html`, `demo/index.html`.)
 
 ## Layout
 
 - `unoq/final-q/` — the App Lab app (deploy with `../../tools/deploy.py`):
   - `python/main.py` — MQTT in → `interpret()` (LLM, two-pass) → skill dispatch → MQTT reply;
-    `mqtt_recon`, the signed-command guard, and the skill library live here.
+    the 11 skills, `mqtt_recon`, and the (default-off) signed-command guard live here.
+  - `python/bjorn.py` — stdlib (`urllib`) client for Bjorn's web API over the hotspot: scan
+    (`/scan_now`), read `netkb` (`/netkb_data_json`), and a deterministic host/loot summary.
+  - `python/matrix_eye.py` — the animated 8×13 LED eye: warming line, idle look-around + blink,
+    and a spinning loader while handling a command (doubles as the warm/cold tell).
   - `python/matrix_text.py` — 5×7 font + scroll frames for the LED matrix.
   - `sketch/sketch.ino` — STM32 side: `Bridge.provide("draw", …)` → LED matrix.
 - `unoq/llm-bench-board/` — on-board ≥2-model comparison app (a deliverable artifact).
 - `unoq/llm-tune/`, `unoq/llm-probe/` — latency/accuracy sweep + proof-of-life apps.
 - `commander.py` — laptop test client (publish commands, print replies; `--sign` support).
 - `console/index.html` — the web console (above).
+- `demo/index.html` — the narrated C2 "command center" map + guided walkthrough (GitHub Pages).
+- `demo-range/setup.sh` — builds the four victim containers (SSH weak/hardened, SQL, SMB) on the
+  current hotspot IP; all fake loot, no persistent changes (`teardown.sh` reverts).
 - `llm_bench.py` — earlier laptop pre-filter harness.
 - `grammar/skill_call.gbnf` — the skill-call grammar (fallback path).
 
@@ -66,8 +80,12 @@ A command is plain English, a single skill-call, or a list of them (run in order
 {"skill": "led_text", "args": {"text": "HI"}}
 ```
 
-Skills: `led_text` (scroll text), `mqtt_say` (publish to a topic), `mqtt_recon` (map the class
-bus), `status` (report current action), `refuse` (decline out-of-scope).
+The model can call exactly one of **eleven** skills — the whole safety surface: `led_text`
+(scroll the matrix), `mqtt_say` (publish to a topic), `mqtt_recon` (map the class bus),
+`bjorn_scan` (task Bjorn to sweep the network), `bjorn_attack` (one Bjorn action on one
+`host:port`), `explain_targets` (describe the discovered hosts/services), `bjorn_explain`
+(explain the gadget), `explain_system` (big-picture overview), `status` (report current
+action), `answer` (benign chat / question), `refuse` (decline out-of-scope).
 
 ## Run it
 
